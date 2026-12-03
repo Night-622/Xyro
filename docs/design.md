@@ -1,7 +1,7 @@
 # Xyro — a local AI assistant with its own layered engine
 
 ## Context
-Michael wants **Xyro**: a local AI that runs on his own PC under its own name. It should have:
+The owner wants **Xyro**: a local AI that runs on his own PC under its own name. It should have:
 - Claude-style **skills**, including a **skill-creator** skill.
 - A **layered engine** like colibri: GPU first, then RAM, then disk.
 - Close integration with **VS Code** and **Roblox Studio**.
@@ -31,7 +31,7 @@ The GitHub repo (github.com/Night-622/Xyro) and the local folder `C:\Users\Other
   | **Xyro Max** | `/max` | Qwen3.8-Flash-Next | big, slow, deep |
   | **Xyro Ultra** | `/ultra` | MiMo-V2.6 Pro RL, Q2_K (418.8 GB, ggml-org) on the D: HDD | overnight jobs |
 
-  Xyro Ultra was added on 2026-12-03 at Michael's request. It is about 42B active parameters, so it reads about 15 GB from the HDD per token, roughly 1–2 minutes per token. On NVMe it would be about 20–40× faster.
+  Xyro Ultra was added on 2026-12-03 at the owner's request. It is about 42B active parameters, so it reads about 15 GB from the HDD per token, roughly 1–2 minutes per token. On NVMe it would be about 20–40× faster.
 - **Model locations (updated):** Mini, Xyro and Max live on `C:\XyroModels` (NVMe), and Ultra lives on `D:\XyroModels`.
 
   The engine also serves them under the API ids `xyro-mini`, `xyro` and `xyro-max`.
@@ -77,7 +77,7 @@ Xyro/
   - `winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`
   - `winget install Nvidia.CUDA`
   - `pip install -U huggingface_hub`
-- Later, Michael does these himself: free about 50 GB on C:, then `gh auth login` before the first push.
+- Later, the owner does these himself: free about 50 GB on C:, then `gh auth login` before the first push.
 
 **1. Baseline measurements**
 - Check the exact GGUF repos and files, such as `unsloth/Qwen3.8-27B-GGUF` and `unsloth/Qwen3.8-Flash-Next-GGUF`. Then download them with `hf download <repo> --include "*Q4_K_M*" --local-dir D:\XyroModels\<name>`. That's about 100 GB in total, so it runs in the background.

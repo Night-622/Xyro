@@ -1,7 +1,7 @@
 # An easier-to-navigate Xyro site — design
 
 ## Why
-Michael asked for a UI that's "easier to move around", then left the details to me. The chat list is
+The owner asked for a UI that's "easier to move around", then left the details to me. The chat list is
 a flat column of cut-off titles with no search; long chats can only be scrolled; there are no
 keyboard shortcuts; and the sidebar now carries more buttons (rollback, restart, keys, files).
 

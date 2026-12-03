@@ -1,6 +1,6 @@
 # Decisions and deferred issues: 2026-12-03 build
 
-Everything the builder decided on Michael's behalf (rulings, with what each costs if wrong), and every minor review finding deliberately left for later, from the four plans built on branch `speed-and-progress`.
+Everything the builder decided on the owner's behalf (rulings, with what each costs if wrong), and every minor review finding deliberately left for later, from the four plans built on branch `speed-and-progress`.
 
 ## speed-and-progress
 
@@ -22,7 +22,7 @@ Everything the builder decided on Michael's behalf (rulings, with what each cost
 - Setup: Ruling: same branch (speed-and-progress) and main checkout as the speed plan — this plan builds on its prompt/progress code and needs the live site — cost if wrong: one branch carries two plans.
 - Task 2: Ruling: background jobs use Popen + a reader thread, not asyncio subprocesses — jobs must outlive one tool call/event loop — cost if wrong: none.
 - Task 3: Ruling: undo also tells the model (a user note listing restored files) and refuses while the chat is running — otherwise the model would believe its edits still exist — cost if wrong: one extra message in history.
-- Task 4: Ruling: Claude skills are read only from ~/.claude/skills/<name>/SKILL.md (the standard personal-skill layout), not its synced/ or .trash/ subfolders — those hold claude.ai skills that rely on Claude-only tools (computer use, Chrome) and would bloat every prompt — cost if wrong: Michael copies a skill to the top level to use it.
+- Task 4: Ruling: Claude skills are read only from ~/.claude/skills/<name>/SKILL.md (the standard personal-skill layout), not its synced/ or .trash/ subfolders — those hold claude.ai skills that rely on Claude-only tools (computer use, Chrome) and would bloat every prompt — cost if wrong: The owner copies a skill to the top level to use it.
 - Task 5: Ruling: compact() takes the server URL and context size instead of the agent object; the old part is sent as a plain transcript (not chat turns) — avoids template errors from orphaned tool messages and keeps the module testable — cost if wrong: none. Live check deferred to the end-of-plan pass.
 - Task 6: Ruling: JS test command is node --test "tests/js/*.test.mjs" — Node 24 treats a bare folder argument as one file — cost if wrong: none.
 - Task 7: Ruling: read-only helpers get only read_only tools via a filter in Agent.run (not plan mode) — plan mode would add 'call submit_plan' instructions a helper can't follow — cost if wrong: none. Note: a helper run replaces the model's cached context, so the main chat re-reads its history afterwards. Live check deferred to the end-of-plan pass.
@@ -54,7 +54,7 @@ Everything the builder decided on Michael's behalf (rulings, with what each cost
 - an unknown slash command clears the typed text (pasting "/usr/..." loses it).
 - undoing an older turn silently discards later turns' changes to the same files; the later turn's Undo button stays enabled.
 - tests missing for slot-save refusal, /api/stop resolving questions, npx -> .cmd resolution.
-- protecting the approval blocks' text isn't protecting behaviour (a self-edit could add an override elsewhere); every self-edit diff is still approved by Michael, so this is defence in depth.
+- protecting the approval blocks' text isn't protecting behaviour (a self-edit could add an override elsewhere); every self-edit diff is still approved by the owner, so this is defence in depth.
 - a failed self-edit that created a Python package can leave a __pycache__ folder (gitignored, harmless).
 
 ## api-keys

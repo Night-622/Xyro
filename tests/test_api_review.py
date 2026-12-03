@@ -41,7 +41,7 @@ def test_api_project_does_not_make_writes_free(tmp_path):
 def test_site_project_still_free(tmp_path):
     folder = tmp_path / "game"
     folder.mkdir()
-    ctx, asked = ctx_with(tmp_path, {"project": str(folder)})          # set by Michael on the site
+    ctx, asked = ctx_with(tmp_path, {"project": str(folder)})          # set by the owner on the site
     assert not asyncio.run(files.write_file(ctx, "main.lua", "x")).is_error and asked == []
 
 

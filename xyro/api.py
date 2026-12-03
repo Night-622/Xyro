@@ -1,4 +1,4 @@
-"""The API other apps use, with the keys Michael creates on the site.
+"""The API other apps use, with the keys the owner creates on the site.
 
 - OpenAI-compatible: GET /v1/models, POST /v1/chat/completions. Without `tools` the full Xyro agent
   answers; with `tools` the request goes straight to the model, for clients that run their own tool loop.
@@ -118,7 +118,7 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
         if not p or not owns(key, p["session"]):
             return _err(404, "No such approval for this key.", "invalid_request_error")
         if p["kind"] not in TRUSTED_KINDS:
-            return _err(403, "Only Michael can approve this, on the Xyro site.", "permission_error")
+            return _err(403, "Only the owner can approve this, on the Xyro site.", "permission_error")
         fut = runner.approvals.get(aid)
         if fut and not fut.done():
             fut.set_result((bool((await request.json()).get("approved")), False))

@@ -1,12 +1,12 @@
 # API keys for the full Xyro — design
 
 ## Why
-Michael wants to use Xyro from his own apps, scripts and a future Roblox Studio plugin, with API
+The owner wants to use Xyro from his own apps, scripts and a future Roblox Studio plugin, with API
 keys he creates on the site. He chose **the full Xyro** (tools, files, skills, memory), not just
 the raw model.
 
 ## Goals
-- Michael creates, names and revokes keys on the site. A key is shown once; only its hash is stored.
+- The owner creates, names and revokes keys on the site. A key is shown once; only its hash is stored.
 - Two ways in, both on the same port as the site (`127.0.0.1:8800`), both needing a key:
   1. **OpenAI-compatible** `POST /v1/chat/completions` and `GET /v1/models`, so existing tools work
      with just a base URL and a key (OpenAI SDKs, VS Code extensions such as Continue or Cline).
@@ -16,13 +16,13 @@ the raw model.
      (Cline, Continue) keeps working.
   2. **Xyro-native** `POST /v1/xyro/chat`: the same event stream the site uses (progress, tool
      cards, questions, approvals), with sessions, effort, plan mode and project folders.
-- Approvals stay with Michael. Each key has a policy:
+- Approvals stay with the owner. Each key has a policy:
   - `deny` (default): anything that would ask is refused, and the model is told why.
   - `ask`: the approval appears on the site in a **Waiting for you** panel, and native-API callers
     can also answer it. Unanswered after 10 minutes means no.
   - `trusted`: writes and commands run without asking. Deletes, self-edits and plans still ask on
     the site, as with `ask`.
-- API chats are saved like site chats, tagged with the key's name, so Michael can read them later.
+- API chats are saved like site chats, tagged with the key's name, so the owner can read them later.
 
 ## Non-goals
 - Exposing Xyro beyond this PC (it stays bound to 127.0.0.1); per-key rate limits; billing.

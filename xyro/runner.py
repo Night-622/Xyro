@@ -23,7 +23,7 @@ IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 
 
 # --- approvals (protected) ---
-# Kinds a "trusted" API key may do without asking. Deletes, self-edits and plans always need Michael.
+# Kinds a "trusted" API key may do without asking. Deletes, self-edits and plans always need the owner.
 TRUSTED_KINDS = {"write", "command", "mcp", "skill"}
 
 
@@ -68,7 +68,7 @@ class Runner:
         self.servable: set[str] = set()                # files outside Xyro Files the page may show
         self.pending: dict[str, dict] = {}             # approvals from API chats, waiting on the site
         self.owner: dict[str, str] = {}                # approval/question id -> chat id
-        self.approval_timeout = 600.0                  # seconds an API chat waits for Michael
+        self.approval_timeout = 600.0                  # seconds an API chat waits for the owner
 
     # --- chats on disk -------------------------------------------------------
     def session(self, sid: str) -> dict:

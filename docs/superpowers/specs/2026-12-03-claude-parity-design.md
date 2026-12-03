@@ -1,7 +1,7 @@
 # Xyro does what Claude Code does — design
 
 ## Why
-Michael wants Xyro "as similar to [Claude Code] as possible in features and compatibility",
+The owner wants Xyro "as similar to [Claude Code] as possible in features and compatibility",
 and able to improve itself with his permission. He handed over the how ("do whatever you want
 to improve the structure").
 
@@ -10,7 +10,7 @@ to improve the structure").
 - It reads the same formats Claude uses, so things move between them: `SKILL.md` skills
   (including `%USERPROFILE%\.claude\skills`), MCP servers configured in Claude's `mcpServers`
   JSON format, and a project instruction file (`XYRO.md`, falling back to `CLAUDE.md`).
-- Xyro can propose changes to its own code, skills and settings; nothing applies until Michael
+- Xyro can propose changes to its own code, skills and settings; nothing applies until the owner
   approves the exact diff, tests run before it's kept, and one click rolls it back.
 
 ## Non-goals
@@ -39,7 +39,7 @@ to improve the structure").
    `command_output(job_id)` returns new output and whether it finished; `stop_command(job_id)`.
    Starting one still asks.
 4. **Helper agents** (`delegate`): runs a task in a fresh context on the current model and
-   returns its final answer. Helpers can't delegate. Their approvals still come to Michael.
+   returns its final answer. Helpers can't delegate. Their approvals still come to the owner.
 5. **Web page screenshots** (`web_screenshot`): headless Microsoft Edge renders a page to PNG,
    which vision models can look at.
 6. **Project folders:** a chat can be pointed at a folder (`/project <path>`, one approval).
@@ -60,7 +60,7 @@ to improve the structure").
     chat" was clicked.
 11. **Claude skills:** skills are also read from `%USERPROFILE%\.claude\skills`, read-only.
 12. **Self-improvement** (`propose_change`): Xyro proposes edits to files under `xyro/`,
-    `web/`, `skills/`, `config/`, `scripts/` or `tests/`, with a summary. Michael sees the diff on
+    `web/`, `skills/`, `config/`, `scripts/` or `tests/`, with a summary. The owner sees the diff on
     an approval card. On approve: apply, run the test suite, commit as `Xyro self-edit: …` if it
     passes, or restore the files and report the failure if not. Protected and always refused:
     `xyro/selfedit.py`, `xyro/tools/base.py`, and the approval code in `xyro/server.py`.

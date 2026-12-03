@@ -166,12 +166,12 @@ def test_failed_commit_restores_everything(tmp_path):
 
 def test_refuses_files_with_uncommitted_edits(tmp_path):
     repo = make_repo(tmp_path)
-    (repo / "skills" / "tips" / "SKILL.md").write_text("Michael's own unsaved edit\n", encoding="utf-8")
+    (repo / "skills" / "tips" / "SKILL.md").write_text("the owner's own unsaved edit\n", encoding="utf-8")
     ctx, asked = make_ctx(tmp_path)
     r = asyncio.run(propose(ctx, "tip", [{"path": "skills/tips/SKILL.md", "content": "new\n"}],
                             repo=repo, test_cmd=PASS))
     assert r.is_error and asked == [] and "uncommitted" in r.text
-    assert (repo / "skills" / "tips" / "SKILL.md").read_text(encoding="utf-8") == "Michael's own unsaved edit\n"
+    assert (repo / "skills" / "tips" / "SKILL.md").read_text(encoding="utf-8") == "the owner's own unsaved edit\n"
 
 
 def test_refuses_diffs_too_long_to_show(tmp_path):

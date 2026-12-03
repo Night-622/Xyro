@@ -83,7 +83,7 @@ class ToolContext:
             raise Refused("That's Xyro's private data folder (chats, keys, undo history); tools can't read it.")
 
     def in_workspace(self, path: Path) -> bool:
-        """Inside Xyro Files or a project folder Michael chose: places Xyro may change freely.
+        """Inside Xyro Files or a project folder the owner chose: places Xyro may change freely.
         A project an app chose through the API only sets where relative paths go; writes there still ask."""
         free_project = self.project if self.session.get("project_by", "site") == "site" else None
         for root in filter(None, (self.workspace, free_project)):

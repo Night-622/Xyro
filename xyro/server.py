@@ -309,7 +309,7 @@ async def key_policy(key_id: str, request: Request):
 
 @app.get("/api/pending")
 async def pending(request: Request):
-    """Approvals from API chats, waiting for Michael on the site."""
+    """Approvals from API chats, waiting for the owner on the site."""
     check(request)
     return sorted(RUNNER.pending.values(), key=lambda p: p["created"])
 
