@@ -121,3 +121,13 @@ def test_every_protected_block_counts():
     two = SERVER + "z = 3\n# --- approvals (protected) ---\ndef approval():\n    pass\n# --- end approvals ---\n"
     assert check_change("xyro/server.py", two, two.replace("    pass", "    return True"))
     assert check_change("xyro/server.py", two, two.replace("z = 3", "z = 4")) is None
+
+
+def test_full_paths_inside_xyro_are_accepted(tmp_path):
+    repo = make_repo(tmp_path)
+    ctx, _ = make_ctx(tmp_path)
+    full = str(repo / "skills" / "tips" / "SKILL.md")
+    r = asyncio.run(propose(ctx, "tip", [{"path": full, "content": "new\n"}], repo=repo, test_cmd=PASS))
+    assert not r.is_error, r.text
+    outside = str(tmp_path / "elsewhere.py")
+    assert asyncio.run(propose(ctx, "x", [{"path": outside, "content": "x"}], repo=repo, test_cmd=PASS)).is_error

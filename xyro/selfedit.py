@@ -69,6 +69,10 @@ def _new_contents(repo: Path, changes: list[dict]) -> tuple[dict[str, tuple[str 
     out: dict[str, tuple[str | None, str]] = {}
     for ch in changes:
         rel = str(ch.get("path", "")).replace("\\", "/").strip()
+        try:                                      # a full path inside Xyro's folder becomes relative
+            rel = Path(rel).resolve().relative_to(repo.resolve()).as_posix() if Path(rel).is_absolute() else rel
+        except ValueError:
+            pass                                  # outside Xyro: check_change refuses it below
         f = repo / rel
         old = out[rel][1] if rel in out else _read(f)
         if "content" in ch:
