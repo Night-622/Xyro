@@ -18,6 +18,7 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from . import personality
 from .apikeys import KeyStore
 from .config import Config
 from .progress import with_heartbeats
@@ -75,8 +76,11 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
     async def models(request: Request):
         if not key_of(request):
             return unauthorized()
+        # display/command: the model's current name (its chosen one when Personality is on).
         return {"object": "list", "data": [{"id": m.id, "object": "model", "created": 0, "owned_by": "xyro",
-                                            "name": m.display} for m in cfg.models.values() if m.available()]}
+                                            "name": m.display, "display": m.display, "command": m.command,
+                                            "greeting": (personality.persona(cfg, m.id) or {}).get("first_words", "")}
+                                           for m in cfg.models.values() if m.available()]}
 
     # --- native -------------------------------------------------------------------------
     @router.post("/v1/xyro/chat")
@@ -150,6 +154,18 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
             return _err(404, "No such chat for this key.", "invalid_request_error")
         runner.stop(sid)
         return {"ok": True}
+
+    @router.post("/v1/xyro/undo/{sid}/{turn}")
+    async def native_undo(sid: str, turn: int, request: Request):
+        """Put back the files one turn of this key's chat changed (the `checkpoint` event's turn)."""
+        key = key_of(request)
+        if not key:
+            return unauthorized()
+        if not runner.known(sid) or runner.session(sid).get("key_id") != key["id"]:
+            return _err(404, "No such chat for this key.", "invalid_request_error")
+        if sid in runner.active:
+            return _err(409, "Wait for this chat to finish, or stop it, before undoing.", "conflict")
+        return {"restored": runner.undo(sid, turn)}
 
     # --- OpenAI-compatible ---------------------------------------------------------------------
     @router.post("/v1/chat/completions")
