@@ -13,10 +13,10 @@ from typing import AsyncIterator
 import httpx
 
 from .config import Config
-from .models import ModelManager
+from .models import ModelManager, cache_key
 from .tools import ALL_TOOLS, ToolContext, ToolResult, tools_for
 from .progress import reading_event, speed_event
-from .prompt import build_messages, chat_context
+from .prompt import build_messages, chat_context, stable_prompt
 
 MAX_STEPS = 60
 
@@ -57,10 +57,15 @@ class Agent:
             if session.get("stop"):
                 yield {"type": "status", "text": "Stopped."}
                 return
-            tools = tools_for(spec.media, bool(session.get("plan_mode")))
+            plan_mode = bool(session.get("plan_mode"))
+            tools = tools_for(spec.media, plan_mode)
+            schemas = [t.schema() for t in tools]
+            key = cache_key(model_id, stable_prompt(self.cfg, model_id, plan_mode), schemas)
+            if await self.models.restore_prompt(key):
+                yield {"type": "status", "text": "Loaded saved instructions"}
             messages = build_messages(self.cfg, model_id, session)
             body = {"model": model_id, "messages": messages, "stream": True,
-                    "tools": [t.schema() for t in tools], "temperature": 0.6, "top_p": 0.95,
+                    "tools": schemas, "temperature": 0.6, "top_p": 0.95,
                     "return_progress": True, "timings_per_token": True,
                     **EFFORT.get(effort, EFFORT["medium"])}
 
@@ -108,6 +113,8 @@ class Agent:
                                       "function": {"name": c["name"], "arguments": c["args"] or "{}"}}
                                      for k, c in sorted(calls.items())]
             session["messages"].append(msg)
+            if not session.get("stop"):
+                await self.models.save_prompt(key)  # no-op once these instructions are saved
             yield {"type": "turn_end"}
             if not calls:
                 return

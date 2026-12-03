@@ -13,6 +13,8 @@ per model kind:
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import os
 import subprocess
 import time
@@ -28,6 +30,12 @@ class ModelError(RuntimeError):
     pass
 
 
+def cache_key(model_id: str, stable: str, tools: list[dict]) -> str:
+    """File name for a model's saved instructions: changes whenever the instructions or tools do."""
+    digest = hashlib.sha256((stable + json.dumps(tools, sort_keys=True)).encode("utf-8")).hexdigest()
+    return f"{model_id}-{digest[:16]}.bin"
+
+
 class ModelManager:
     def __init__(self, cfg: Config, load_timeout: float | None = None):
         self.cfg = cfg
@@ -40,6 +48,9 @@ class ModelManager:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = asyncio.Lock()
         self._load = {"stage": "", "fraction": 0.0, "started": 0.0}
+        self.cache_dir = cfg.workspace / ".xyro" / "prompt-cache"
+        self._restored = False       # this server process already restored saved instructions
+        self._save_disabled = False  # llama-server refused to save a slot for this model
 
     @property
     def base_url(self) -> str:
@@ -70,6 +81,8 @@ class ModelManager:
             "-t", "8",                  # the 8 P-cores; E-cores slow token generation down
             "--no-webui",
             "--fit-target", "900",      # leave ~0.9 GB VRAM for Windows and the display
+            "-np", "1",                 # one chat at a time; its slot is what gets saved to disk
+            "--slot-save-path", str(self._cache_folder()),
         ]
         # --fit only runs when neither -ngl nor -ot is given; it then moves the experts
         # to RAM itself and fills the GPU with as many dense layers as fit.
@@ -114,6 +127,41 @@ class ModelManager:
         async with self._lock:
             await self._stop()
 
+    # --- saved instructions ------------------------------------------------
+    def _cache_folder(self) -> Path:
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        return self.cache_dir
+
+    async def restore_prompt(self, key: str) -> bool:
+        """Load saved instructions into the model's slot, once per server start."""
+        if self._restored or not (self.cache_dir / key).is_file():
+            return False
+        self._restored = True
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5)) as client:
+                r = await client.post(f"{self.base_url}/slots/0?action=restore", json={"filename": key})
+            return r.status_code == 200
+        except httpx.HTTPError:
+            return False
+
+    async def save_prompt(self, key: str) -> None:
+        """Save what the model has read to disk, if these instructions aren't saved yet."""
+        if self._save_disabled or (self.cache_dir / key).is_file():
+            return
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5)) as client:
+                r = await client.post(f"{self.base_url}/slots/0?action=save", json={"filename": key})
+            if r.status_code != 200:
+                self._save_disabled = True
+                self._note(f"prompt cache: saving refused ({r.status_code}): {r.text[:300]}")
+        except httpx.HTTPError as e:
+            self._save_disabled = True
+            self._note(f"prompt cache: saving failed: {e}")
+
+    def _note(self, line: str) -> None:
+        with open(self.cache_dir / "notes.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {self.current}: {line}\n")
+
     # --- internals -------------------------------------------------------
     def _alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
@@ -124,6 +172,7 @@ class ModelManager:
         log = open(self.log_path, "w", encoding="utf-8", errors="replace")
         self.state, self.current, self.error = "loading", spec.id, ""
         self._load = {"stage": "starting", "fraction": 0.0, "started": time.monotonic()}
+        self._restored = self._save_disabled = False
         self.proc = subprocess.Popen(
             self.args_for(spec), stdout=log, stderr=subprocess.STDOUT, env=env,
             creationflags=subprocess.CREATE_NO_WINDOW,

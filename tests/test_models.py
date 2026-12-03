@@ -49,3 +49,21 @@ def test_load_failure_is_reported_not_stuck(tmp_path):
         asyncio.run(mgr.ensure("bad"))
     assert time.monotonic() - t < 60
     assert mgr.progress["state"] == "error"
+
+
+def test_cache_key_changes_with_instructions_or_tools():
+    from xyro.models import cache_key
+    tools = [{"type": "function", "function": {"name": "read_file"}}]
+    k = cache_key("xyro-mini", "You are Xyro.", tools)
+    assert k == cache_key("xyro-mini", "You are Xyro.", tools)
+    assert k.startswith("xyro-mini-") and k.endswith(".bin")
+    assert k != cache_key("xyro-mini", "You are Xyro!", tools)
+    assert k != cache_key("xyro-mini", "You are Xyro.", tools + [{"type": "function", "function": {"name": "x"}}])
+    assert k != cache_key("xyro-max", "You are Xyro.", tools)
+
+
+def test_args_have_one_slot_and_save_path(tmp_path):
+    a = args(tmp_path, spec(tmp_path, "moe"))
+    assert a[a.index("-np") + 1] == "1"
+    folder = tmp_path / "ws" / ".xyro" / "prompt-cache"
+    assert a[a.index("--slot-save-path") + 1] == str(folder) and folder.is_dir()
