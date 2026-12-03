@@ -141,7 +141,10 @@ class Agent:
                     return
             if session.get("ctx_used", 0) > 0.75 * limit:   # the next request might not fit
                 yield {"type": "status", "text": "Shrinking the chat to fit…"}
-                await compact(self.models.base_url, session, limit)
+                # the chat only changes once the summary is done, so stopping half-way is safe
+                if await wait_or_stop(compact(self.models.base_url, session, limit), ctx.stop_event) == "stopped":
+                    yield {"type": "status", "text": "Stopped."}
+                    return
                 yield {"type": "status", "text": ""}
             plan_mode = bool(session.get("plan_mode"))
             tools = self._agent_tools(session.get("agent"), spec.media, plan_mode, helper,

@@ -411,7 +411,7 @@ async def plan_mode(sid: str, request: Request):
 @app.post("/api/model/{model_id}")
 async def load_model(model_id: str, request: Request):
     check(request)
-    other = busy_conflict(ACTIVE, "", model_id)
+    other = busy_conflict(ACTIVE, "", model_id, RUNNER.held)
     if other:
         raise HTTPException(409, f"{CFG.models[ACTIVE[other]].display} is busy with another chat.")
     try:
@@ -504,14 +504,20 @@ async def design_chat(request: Request):
         raise HTTPException(404, str(e.args[0]) if e.args else "not found")
     except ValueError as e:
         raise HTTPException(400, str(e))
-    s["design_project"] = data["name"]
-    s.setdefault("source", "design")
-    if data.get("chat") != sid:
-        DESIGNS.set_chat(project, sid)
+    # Only this project's own chat, or a fresh one, may become its design chat: an ordinary chat
+    # (or another project's) must not suddenly get the design tools.
+    if sid != data.get("chat") and s.get("design_project") != data["name"] and s["messages"]:
+        raise HTTPException(409, "That chat isn't this design project's chat.")
+    if not s["messages"]:
+        s.setdefault("source", "design")
     try:
         q = RUNNER.start_chat(sid, text, body.get("model") or CFG.default_model, effort=body.get("effort", "medium"))
     except ValueError as e:
         raise HTTPException(400, str(e))
+    if not isinstance(q, dict):          # started (not busy): from now on it's this project's design chat
+        s["design_project"] = data["name"]   # set before the run's task first reads it
+        if data.get("chat") != sid:
+            DESIGNS.set_chat(project, sid)
     return StreamingResponse(event_stream(sid, s["title"], q), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

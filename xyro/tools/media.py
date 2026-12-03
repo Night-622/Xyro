@@ -66,8 +66,11 @@ async def _run(ctx: ToolContext, args: list[str], label: str, timeout: int) -> t
             code = -1
             tail.append("stopped by the user" if ended == "stopped" else f"timed out after {timeout}s")
     finally:
-        await ctx.emit({"type": "progress", "text": f"{label}: done, reloading the chat model..."})
-        await ctx.models.resume(resume) if ctx.models else None
+        if ctx.stopped:                  # the next message loads the model; Stop shouldn't wait for it
+            await ctx.emit({"type": "progress", "text": f"{label}: stopped"})
+        else:
+            await ctx.emit({"type": "progress", "text": f"{label}: done, reloading the chat model..."})
+            await ctx.models.resume(resume) if ctx.models else None
     return code, "\n".join(tail[-15:])
 
 

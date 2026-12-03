@@ -369,6 +369,24 @@ def test_runner_claim_model(tmp_path):
     assert r.claim_model("a", "xyro", force=True) and r.active["a"] == "xyro"   # back to its own model
 
 
+def test_no_chat_can_start_on_a_model_a_subagent_borrowed(tmp_path):
+    """Chat a (on Xyro) has a subagent on Nano: a new chat on Nano would be cut off when a goes back."""
+    from xyro.config import Config, ModelSpec
+    from xyro.runner import Runner
+    cfg = Config(workspace=tmp_path / "ws")
+    for m in ("xyro", "xyro-nano"):
+        cfg.models[m] = ModelSpec(id=m, display=m, command="/" + m, file=tmp_path / "x", kind="moe", role="", ctx=4096)
+    r = Runner(cfg, models=None, agent=None)
+    r.active["a"] = "xyro"
+    assert r.claim_model("a", "xyro-nano")                      # the subagent borrows Nano
+    started = r.start_chat("b", "hi", "xyro-nano")
+    assert isinstance(started, dict) and "busy" in started      # refused: a still needs Xyro back
+    assert r.claim_model("a", "xyro", force=True)               # subagent done
+    assert "b" not in r.active and r.active["a"] == "xyro"
+    started = r.start_chat("c", "hi", "xyro-nano")
+    assert isinstance(started, dict) and "busy" in started      # a is on Xyro: the usual rule
+
+
 # --- the site: GET /api/agents ------------------------------------------------------------
 def test_api_agents_needs_the_token_and_lists_agents(dirs):
     from fastapi.testclient import TestClient

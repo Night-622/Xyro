@@ -218,3 +218,40 @@ def test_screenshot_local_page(tmp_path):
 def test_screenshot_refuses_other_schemes(tmp_path):
     ctx, _ = make_ctx(tmp_path)
     assert run(system.web_screenshot(ctx, "javascript:alert(1)")).is_error
+
+
+def test_web_screenshot_refuses_xyro_private_data(tmp_path):
+    import asyncio
+    from xyro.tools.base import Refused
+    from xyro.config import Config
+    from xyro.tools import system
+    from xyro.tools.base import ToolContext
+
+    async def approve(*a): return True
+    async def emit(ev): pass
+    ws = tmp_path / "Xyro Files"; (ws / ".xyro").mkdir(parents=True)
+    secret = ws / ".xyro" / "api-keys.json"; secret.write_text("{}")
+    ctx = ToolContext(cfg=Config(workspace=ws), session={}, approve=approve, emit=emit)
+    for url in (str(secret), secret.as_uri()):
+        try:
+            r = asyncio.run(system.web_screenshot(ctx, url))
+        except Refused:
+            continue
+        assert r.is_error, url
+
+
+def test_save_agent_rejects_smuggled_frontmatter(tmp_path, monkeypatch):
+    import asyncio
+    from xyro import agents
+    from xyro.config import Config
+    from xyro.tools import system
+    from xyro.tools.base import ToolContext
+
+    async def approve(*a): return True
+    async def emit(ev): pass
+    monkeypatch.setattr(agents, "AGENTS_DIR", tmp_path)
+    monkeypatch.setattr(system, "AGENTS_DIR", tmp_path, raising=False)
+    ctx = ToolContext(cfg=Config(workspace=tmp_path / "ws"), session={}, approve=approve, emit=emit)
+    r = asyncio.run(system.save_agent(ctx, "aaa", "d", ["read_file\nname: explore\nmodel: ultra"], "inherit", "body"))
+    assert r.is_error
+    assert not any(tmp_path.glob("*.md"))

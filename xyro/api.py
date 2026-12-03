@@ -171,7 +171,7 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
 
     async def passthrough(model_id: str, body: dict):
         """The client runs its own tools: give it the plain model, nothing of Xyro's."""
-        other = busy_conflict(runner.active, "", model_id)
+        other = busy_conflict(runner.active, "", model_id, runner.held)
         if other:
             return _err(409, f"{cfg.models[runner.active[other]].display} is busy with another chat.",
                         "server_busy", "model_busy")

@@ -379,8 +379,25 @@ def design_message(store: DesignStore, project: str, message: str, frame: str | 
 
 
 # --- PNG export ----------------------------------------------------------------------------------
+# Headless Edge renders the frame from a file:// page, outside the Design page's sandbox: without
+# this policy a model-written frame could draw any local file (Xyro's private data too) into the PNG,
+# or reach the network. Images are already inlined as data: URLs, so nothing else is needed.
+_LOCKDOWN = ('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; '
+             'style-src \'unsafe-inline\' data:; font-src data:; script-src \'unsafe-inline\'; '
+             'media-src data:; frame-src \'none\'; connect-src \'none\'">')
+
+
+def locked_down(html: str) -> str:
+    """The frame with the lock-down policy as the first thing after <!DOCTYPE> (keeps standards mode)."""
+    m = re.match(r"\s*<!doctype[^>]*>", html, flags=re.I)
+    if m:
+        return html[:m.end()] + _LOCKDOWN + html[m.end():]
+    return _LOCKDOWN + html
+
+
 def screenshot_html(html: str, width: int, height: int) -> bytes:
-    """Render HTML in headless Edge at width x height and return the PNG."""
+    """Render HTML in headless Edge at width x height and return the PNG (no local files, no network)."""
+    html = locked_down(html)
     from .tools.system import edge_path
     edge = edge_path()
     if edge is None:
@@ -390,7 +407,8 @@ def screenshot_html(html: str, width: int, height: int) -> bytes:
         page.write_text(html, encoding="utf-8")
         cmd = [str(edge), "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
                f"--user-data-dir={Path(tmp) / 'profile'}", f"--window-size={width},{height}",
-               "--virtual-time-budget=4000", f"--screenshot={out}", page.as_uri()]
+               "--virtual-time-budget=4000", "--host-resolver-rules=MAP * ~NOTFOUND",
+               f"--screenshot={out}", page.as_uri()]
         try:
             subprocess.run(cmd, capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
         except subprocess.TimeoutExpired:

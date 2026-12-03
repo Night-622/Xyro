@@ -42,6 +42,19 @@ def speed_event(t: dict) -> dict | None:
     return {"type": "speed", "tps": round(tps, 1)}
 
 
+async def _cancel_and_wait(task: asyncio.Future) -> None:
+    """Cancel `task` and let it finish; its own error or cancellation is dropped, ours is not."""
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        me = asyncio.current_task()
+        if me is not None and me.cancelling():   # we are being cancelled too: pass it on
+            raise
+    except Exception:
+        pass
+
+
 async def until_stopped(source, stop: asyncio.Event | None) -> AsyncIterator:
     """Yield from `source` until it ends or `stop` is set; stopping does not wait for the next item.
 
@@ -54,36 +67,34 @@ async def until_stopped(source, stop: asyncio.Event | None) -> AsyncIterator:
             yield item
         return
     stopper = asyncio.ensure_future(stop.wait())
+    nxt: asyncio.Future | None = None
     try:
         while True:
             nxt = asyncio.ensure_future(it.__anext__())
             done, _ = await asyncio.wait({nxt, stopper}, return_when=asyncio.FIRST_COMPLETED)
-            if nxt in done:
-                try:
-                    item = nxt.result()
-                except StopAsyncIteration:
-                    return
-                yield item
-                continue
-            nxt.cancel()
+            if nxt not in done:          # Stop pressed while waiting (the finally ends the read)
+                return
             try:
-                await nxt
-            except BaseException:            # cancelled mid-read: expected
-                pass
-            return
+                item = nxt.result()
+            except StopAsyncIteration:
+                return
+            nxt = None
+            yield item
     finally:
         stopper.cancel()
+        if nxt is not None and not nxt.done():
+            await _cancel_and_wait(nxt)
         aclose = getattr(it, "aclose", None)
         if aclose is not None:
             try:
                 await aclose()
-            except BaseException:
+            except Exception:
                 pass
 
 
 async def wait_or_stop(aw, stop: asyncio.Event | None, timeout: float | None = None) -> str:
-    """Wait for `aw`: returns "done", "stopped" (Stop pressed) or "timeout". `aw` is cancelled unless done;
-    a failure inside it is re-raised."""
+    """Wait for `aw`: returns "done", "stopped" (Stop pressed) or "timeout". `aw` is cancelled unless done
+    (also when the caller itself is cancelled); a failure inside it is re-raised."""
     task = asyncio.ensure_future(aw)
     waiters = {task}
     stopper = asyncio.ensure_future(stop.wait()) if stop is not None else None
@@ -91,17 +102,16 @@ async def wait_or_stop(aw, stop: asyncio.Event | None, timeout: float | None = N
         waiters.add(stopper)
     try:
         done, _ = await asyncio.wait(waiters, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+    except asyncio.CancelledError:
+        task.cancel()
+        raise
     finally:
         if stopper is not None:
             stopper.cancel()
     if task in done:
         task.result()
         return "done"
-    task.cancel()
-    try:
-        await task
-    except BaseException:
-        pass
+    await _cancel_and_wait(task)
     return "stopped" if stopper in done else "timeout"
 
 

@@ -216,3 +216,21 @@ def test_design_html_only_goes_into_sandboxed_iframes():
     assert 'sandbox = "allow-scripts"' in src or "setAttribute(\"sandbox\", \"allow-scripts\")" in src
     assert ".srcdoc" in src
     assert "innerHTML" not in src and "outerHTML" not in src and "insertAdjacentHTML" not in src
+
+
+def test_design_chat_cannot_take_over_an_ordinary_chat(site):
+    c, srv, fake, h = site
+    s = srv.RUNNER.session("plainchat")
+    s["messages"].append({"role": "user", "content": "hello"})        # an ordinary chat with history
+    r = c.post("/api/design/chat", headers=h, json={"project": "Obby", "message": "x", "session_id": "plainchat"})
+    assert r.status_code == 409
+    assert "design_project" not in srv.RUNNER.sessions["plainchat"] and fake.sessions == []
+
+
+def test_design_chat_on_a_busy_chat_leaves_it_alone(site):
+    c, srv, fake, h = site
+    srv.RUNNER.active["other"] = "xyro-pro"                           # another chat holds another model
+    r = c.post("/api/design/chat", headers=h, json={"project": "Obby", "message": "x", "model": "xyro"})
+    assert '"type": "busy"' in r.text
+    sid = srv.DESIGNS.get("Obby").get("chat")
+    assert not sid or "design_project" not in srv.RUNNER.sessions.get(sid, {})

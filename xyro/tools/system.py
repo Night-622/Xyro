@@ -292,6 +292,12 @@ async def web_screenshot(ctx: ToolContext, url: str, width: int = 1280, height: 
         scheme = urlparse(url).scheme.lower()
     if scheme not in ("http", "https", "file"):
         return ToolResult("Only http, https and file addresses can be screenshotted.", is_error=True)
+    if scheme == "file":                 # a picture of a file is a read of it: same rules as read_file
+        p = urlparse(url)
+        local = unquote(p.path)
+        if re.match(r"^/[A-Za-z]:", local):
+            local = local[1:]
+        ctx.check_read(Path(local).resolve())
     edge = edge_path()
     if edge is None:
         return ToolResult("Microsoft Edge isn't installed, so I can't take screenshots.", is_error=True)
@@ -346,7 +352,10 @@ async def save_agent(ctx: ToolContext, name: str, description: str, tools: str |
     if model not in agents.MODEL_IDS:
         return ToolResult(f"model must be one of: {', '.join(agents.MODEL_IDS)}.", is_error=True)
     names = tools if isinstance(tools, list) else str(tools or "").split(",")
-    names = [t.strip() for t in names if str(t).strip()]
+    names = [str(t).strip() for t in names if str(t).strip()]
+    bad = [t for t in names if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", t)]
+    if bad:                              # a newline here could smuggle extra frontmatter lines in
+        return ToolResult(f"Tool names are single words; not allowed: {bad[0]!r}.", is_error=True)
     desc = " ".join(str(description).split())   # one line: the frontmatter is line by line
     if not desc or not str(body).strip():
         return ToolResult("An agent needs a description and instructions (body).", is_error=True)

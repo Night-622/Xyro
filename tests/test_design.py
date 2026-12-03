@@ -227,3 +227,15 @@ def test_the_site_serves_the_design_api(tmp_path, monkeypatch):
     c = TestClient(srv.app, base_url="http://127.0.0.1")
     assert c.get("/api/design/projects").status_code == 403
     assert c.get("/api/design/projects", headers={"x-xyro-token": srv.TOKEN}).json() == []
+
+
+def test_png_export_locks_the_page_down():
+    """The PNG renderer runs the design outside a sandbox: it must not load local files or the network."""
+    from xyro.design import locked_down
+    for html in ("<!DOCTYPE html><html><head><title>x</title></head><body>hi</body></html>",
+                 "<body><iframe src='file:///C:/secret.txt'></iframe></body>", "plain text"):
+        out = locked_down(html)
+        csp = out[: out.index("http-equiv")+400]
+        assert "Content-Security-Policy" in out and "default-src 'none'" in csp and "frame-src 'none'" in csp
+        assert out.index("Content-Security-Policy") < (out.find("<iframe") if "<iframe" in out else len(out))
+    assert locked_down("<!DOCTYPE html><html>").lower().startswith("<!doctype html>")   # no quirks mode

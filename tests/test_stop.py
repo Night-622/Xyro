@@ -127,3 +127,48 @@ def test_stop_while_a_model_loads(tmp_path):
 
     events, took = asyncio.run(go())
     assert took < 4 and any("Stopped" in str(e.get("text", "")) for e in events)
+
+
+def test_wait_or_stop_cancels_its_work_when_the_caller_is_cancelled():
+    from xyro.progress import wait_or_stop
+
+    async def go():
+        work_cancelled = asyncio.Event()
+
+        async def work():
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                work_cancelled.set()
+                raise
+
+        caller = asyncio.ensure_future(wait_or_stop(work(), asyncio.Event(), 60))
+        await asyncio.sleep(0.1)
+        caller.cancel()
+        try:
+            await caller
+        except asyncio.CancelledError:
+            pass
+        await asyncio.sleep(0.05)
+        return work_cancelled.is_set(), caller.cancelled()
+
+    assert asyncio.run(go()) == (True, True)
+
+
+def test_media_skips_reloading_the_chat_model_after_stop(tmp_path):
+    from xyro.tools import media
+
+    class Models:
+        resumed = []
+        async def pause(self): return "xyro"
+        async def resume(self, m): self.resumed.append(m)
+
+    async def go():
+        stop = asyncio.Event()
+        ctx = make_ctx(tmp_path, stop)
+        ctx.models = Models()
+        asyncio.get_running_loop().call_later(0.5, stop.set)
+        await media._run(ctx, [sys.executable, "-c", "import time; time.sleep(60)"], "Image", 120)
+        return ctx.models.resumed
+
+    assert asyncio.run(go()) == []      # the next message loads the model anyway; Stop shouldn't wait for it

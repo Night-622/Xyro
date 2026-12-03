@@ -37,9 +37,14 @@ def api_approve(policy: str, kind: str) -> str:
 # --- end approvals ---
 
 
-def busy_conflict(active: dict[str, str], sid: str, model_id: str) -> str | None:
-    """Another running chat that needs a different model (only one model fits in memory)."""
-    return next((other for other, m in active.items() if other != sid and m != model_id), None)
+def busy_conflict(active: dict[str, str], sid: str, model_id: str,
+                  held: dict[str, str] | None = None) -> str | None:
+    """Another running chat that needs a different model (only one model fits in memory).
+    `held`: a chat whose subagent borrowed a model still needs its own back afterwards."""
+    for other, m in active.items():
+        if other != sid and (m != model_id or (held or {}).get(other, model_id) != model_id):
+            return other
+    return None
 
 
 def record(reply: dict, ev: dict) -> None:
@@ -65,6 +70,7 @@ class Runner:
         self.active: dict[str, str] = {}               # chat id -> model id, for running chats
         self.approvals: dict[str, asyncio.Future] = {}
         self.questions: dict[str, asyncio.Future] = {}
+        self.held: dict[str, str] = {}   # chat -> its own model, while its subagent runs on another
         self.stop_events: dict[str, asyncio.Event] = {}   # per running chat: Stop sets it, every wait listens
         self.servable: set[str] = set()                # files outside Xyro Files the page may show
         self.pending: dict[str, dict] = {}             # approvals from API chats, waiting on the site
@@ -91,9 +97,13 @@ class Runner:
     def claim_model(self, sid: str, model_id: str, force: bool = False) -> bool:
         """A running chat's subagent wants another model: allowed only if no other chat is running.
         force: the chat going back to its own model, which it holds already."""
-        if not force and busy_conflict(self.active, sid, model_id):
+        if not force and busy_conflict(self.active, sid, model_id, self.held):
             return False
         if sid in self.active:
+            if force:
+                self.held.pop(sid, None)              # back on its own model
+            else:
+                self.held.setdefault(sid, self.active[sid])   # it needs this one back afterwards
             self.active[sid] = model_id   # so other chats see which model this one needs now
         return True
 
@@ -114,7 +124,7 @@ class Runner:
             raise ValueError("unknown model")
         if sid in self.active:           # this chat is still answering: one run per chat
             return {"busy": self.busy_event(sid)}
-        other = busy_conflict(self.active, sid, model_id)
+        other = busy_conflict(self.active, sid, model_id, self.held)
         if other:  # don't switch models under a running chat
             return {"busy": self.busy_event(other)}
         self.active[sid] = model_id      # claimed now, so a second request can't slip in
@@ -227,6 +237,7 @@ class Runner:
             finally:
                 if self.active.get(sid) == model_id:
                     self.active.pop(sid, None)
+                self.held.pop(sid, None)
                 if self.stop_events.get(sid) is stop_event:
                     self.stop_events.pop(sid, None)
                 changed = self.checkpoints.changed(sid, turn)

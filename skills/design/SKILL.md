@@ -1,6 +1,6 @@
 ---
 name: design
-description: Design screens, web pages, app UIs, posters and other graphics as live HTML frames on the Design page (design_frame). Use for any "design / mock up / make a landing page or screen" request; it is always on in Design page chats.
+description: Design screens, web pages, app UIs, posters and other graphics as live HTML frames on the Design page (design_frame). Use for any "design / mock up / make a landing page or screen" request; it is always on in Design page chats. Outside the Design page there is no design_frame: write the .html file to Xyro Files\Designs and suggest opening the Design page (/design).
 ---
 
 # Designing with HTML frames
