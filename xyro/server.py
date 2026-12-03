@@ -63,7 +63,10 @@ def _kill_stray_backends() -> None:
 async def lifespan(app: FastAPI):
     _kill_stray_backends()
     CHECKPOINTS.prune(days=30)
-    await HUB.load(config.ROOT / "config" / "mcp.json", log=CFG.workspace / ".xyro" / "mcp.log")
+    try:  # MCP is optional: a broken config or server must never stop Xyro from starting
+        await HUB.load(config.ROOT / "config" / "mcp.json", log=CFG.workspace / ".xyro" / "mcp.log")
+    except Exception as e:
+        print(f"MCP servers not loaded: {type(e).__name__}: {e}")
     yield
     await HUB.stop()
     await MODELS.shutdown()

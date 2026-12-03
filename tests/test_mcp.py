@@ -79,3 +79,45 @@ def test_missing_config_means_no_tools(tmp_path):
         return hub.tools()
 
     assert asyncio.run(go()) == []
+
+
+# --- review fix I7: a bad mcp.json must never stop the site --------------------------------
+def test_malformed_config_is_logged_not_raised(tmp_path):
+    async def go(text):
+        p = tmp_path / "mcp.json"
+        p.write_text(text, encoding="utf-8")
+        hub = MCPHub()
+        await hub.load(p, log=tmp_path / "mcp.log")
+        return hub.tools()
+
+    for bad in ('{"mcpServers": {"bad": "npx foo"}}', '["not", "an", "object"]', '{"mcpServers": ["x"]}',
+                '{"mcpServers": {"s": {"command": 42}}}', "not json at all"):
+        assert asyncio.run(go(bad)) == [], bad
+    assert (tmp_path / "mcp.log").exists()
+
+
+def test_http_servers_are_explained(tmp_path):
+    async def go():
+        hub = MCPHub()
+        await hub.load(write_cfg(tmp_path, {"web": {"type": "http", "url": "https://example.com/mcp"}}),
+                       log=tmp_path / "mcp.log")
+        return hub.tools()
+
+    assert asyncio.run(go()) == []
+    assert "only stdio" in (tmp_path / "mcp.log").read_text(encoding="utf-8")
+
+
+def test_real_config_file_loads():
+    from xyro.config import ROOT
+
+    async def go():
+        hub = MCPHub()
+        await hub.load(ROOT / "config" / "mcp.json", log=Path(__file__).parent / "_mcp_test.log")
+        names = [t.name for t in hub.tools()]
+        await hub.stop()
+        return names
+
+    try:
+        assert isinstance(asyncio.run(go()), list)   # a self-edit that breaks mcp.json fails the tests
+    finally:
+        (Path(__file__).parent / "_mcp_test.log").unlink(missing_ok=True)

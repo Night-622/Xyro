@@ -117,15 +117,30 @@ class MCPHub:
             return
         log.parent.mkdir(parents=True, exist_ok=True)
         try:
-            config = json.loads(path.read_text(encoding="utf-8")).get("mcpServers", {})
-        except (OSError, json.JSONDecodeError) as e:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
             self._log(log, f"can't read {path}: {e}")
             return
+        config = raw.get("mcpServers", {}) if isinstance(raw, dict) else None
+        if not isinstance(config, dict):
+            self._log(log, f'{path}: expected {{"mcpServers": {{"name": {{"command": ..., "args": [...]}}}}}}')
+            return
         for name, spec in config.items():
-            srv = MCPServer(name, spec.get("command", ""), spec.get("args", []), spec.get("env"))
+            if not isinstance(spec, dict):
+                self._log(log, f"{name}: expected an object with command and args")
+                continue
+            if spec.get("type") in ("http", "sse", "streamable-http") or "url" in spec:
+                self._log(log, f"{name}: only stdio servers (command + args) are supported for now")
+                continue
+            command, args, env = spec.get("command"), spec.get("args", []), spec.get("env") or {}
+            if not isinstance(command, str) or not command or not isinstance(args, list) \
+                    or not isinstance(env, dict):
+                self._log(log, f"{name}: command must be text, args a list and env an object")
+                continue
+            srv = MCPServer(name, command, [str(a) for a in args], env)
             try:
                 await asyncio.wait_for(srv.start(), timeout=60)
-                tools = await srv.list_tools()
+                tools = await asyncio.wait_for(srv.list_tools(), timeout=60)
             except (OSError, MCPError, TimeoutError, ValueError) as e:
                 self._log(log, f"{name}: didn't start ({type(e).__name__}: {e})")
                 await srv.stop()
