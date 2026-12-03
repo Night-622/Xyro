@@ -8,7 +8,7 @@ These are the baseline numbers Xyro Engine has to match (design phase 1).
 | Model | Quant | Placement | Prompt (pp512) | Generation (tg128) | Date |
 |-------|-------|-----------|----------------|--------------------|------|
 | Xyro Mini (Qwen3.6-35B-A3B) | UD-Q4_K_XL, 20.8 GiB | experts in RAM (`-ot exps=CPU`), rest on GPU, flash attention, 8 threads | 124 ± 46 tok/s | **40.6 tok/s** | 2026-12-03 |
-| Xyro (Qwen3.8-27B) | UD-Q4_K_XL, 16.4 GiB | `--fit` (partial GPU layers) | not yet measured | not yet measured | |
+| Xyro (Qwen3.8-27B) + vision | UD-Q4_K_XL, 16.4 GiB | `--fit` (partial GPU layers; colibri was holding about 4 GB of VRAM) | 241 tok/s (3.4k-token prompt) | **3.5–3.7 tok/s** | 2026-12-03 |
 | Xyro Max (Qwen3.8-Flash-Next) | UD-Q2_K_XL, 80 GB | experts streamed from NVMe | not yet measured | not yet measured | |
 | Xyro Ultra (MiMo-V2.6 Pro) | Q2_K, 419 GB | experts streamed from HDD | not yet measured | not yet measured | |
 
@@ -19,8 +19,8 @@ In real chats through the Xyro site, Xyro Mini sustained **37–47 tok/s** acros
 | Job | Model | Time | Notes |
 |-----|-------|------|-------|
 | Image 768×768 | Z-Image-Turbo Q4_K, 8 steps | **12 s** (including load) | about 6.2 GB of weights, all on the GPU |
-| Video | Wan2.2 TI2V 5B Q4_K_M | not yet measured | text encoder on the CPU |
-| 3D | TripoSR | not yet measured | |
+| Video 640×384, 1 s (25 frames) | Wan2.2 TI2V 5B Q4_K_M, 20 steps | **71 s** | text encoder on the CPU. Quality is modest at this size; 832×480 is the default |
+| 3D from an image | TripoSR (PyTorch 2.14 cu130, PyMCubes in place of torchmcubes) | **65 s** on the first run (includes helper downloads) | about 11k vertices, vertex colours, .glb |
 
 ## Notes
 
