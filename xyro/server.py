@@ -25,6 +25,7 @@ from .agent import Agent
 from .models import ModelError, ModelManager
 from .api import make_router
 from .apikeys import KeyStore
+from .design import DesignStore, make_router as make_design_router
 from .runner import Runner, busy_conflict  # noqa: F401 (busy_conflict re-exported)
 from .mcp import HUB
 from .selfedit import rollback
@@ -468,8 +469,13 @@ async def get_file(request: Request, path: str, t: str = "", download: bool = Fa
     return FileResponse(p, media_type=media, filename=p.name if download else None)
 
 
+# --- Xyro Design (the /design page, its projects and design chats) ----------------------------------
+DESIGNS = DesignStore(CFG.workspace / "Designs")
+app.include_router(make_design_router(DESIGNS, check))     # /api/design/... (token on every route)
+
+
 def main() -> None:
-    delay = float(os.environ.pop("XYRO_RESTART_DELAY", "0") or 0)
+    delay =float(os.environ.pop("XYRO_RESTART_DELAY", "0") or 0)
     if delay:  # restarting: give the old Xyro time to free the port
         time.sleep(delay)
     print(f"Xyro is running at http://{CFG.host}:{CFG.port}  (files: {CFG.workspace})")
