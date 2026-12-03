@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import httpx
 
 from ..config import ROOT
+from ..progress import kill_tree, wait_or_stop
 from .base import Tool, ToolContext, ToolResult, i, params, s
 
 SKILLS_DIR = ROOT / "skills"
@@ -87,20 +88,31 @@ async def run_command(ctx: ToolContext, command: str, cwd: str = "", timeout_sec
         JOBS[job_id] = Job(command, workdir)
         return ToolResult(f"Started job {job_id}. Check it with command_output, stop it with stop_command.")
 
-    def _run() -> subprocess.CompletedProcess:
-        return subprocess.run(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-            cwd=str(workdir), capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=max(5, min(timeout_seconds, 3600)), creationflags=subprocess.CREATE_NO_WINDOW)
+    proc = await asyncio.create_subprocess_exec(
+        "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command,
+        cwd=str(workdir), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        creationflags=subprocess.CREATE_NO_WINDOW)
+    got: dict = {}
 
-    try:
-        r = await asyncio.to_thread(_run)
-    except subprocess.TimeoutExpired:
+    async def collect():
+        got["out"], got["err"] = await proc.communicate()
+
+    how_it_ended = await wait_or_stop(collect(), ctx.stop_event, max(5, min(timeout_seconds, 3600)))
+    if how_it_ended != "done":
+        await asyncio.to_thread(kill_tree, proc.pid)
+        try:
+            await asyncio.wait_for(proc.wait(), 10)
+        except TimeoutError:
+            pass
+        if how_it_ended == "stopped":
+            return ToolResult("Stopped by the user before the command finished.", is_error=True)
         return ToolResult(f"Timed out after {timeout_seconds}s.", is_error=True)
-    out = (r.stdout or "") + (("\n[stderr]\n" + r.stderr) if r.stderr else "")
+    stdout = got["out"].decode("utf-8", "replace")
+    stderr = got["err"].decode("utf-8", "replace")
+    out = stdout + (("\n[stderr]\n" + stderr) if stderr else "")
     if len(out) > 30_000:
         out = out[:15_000] + "\n...(cut)...\n" + out[-15_000:]
-    return ToolResult(f"exit code {r.returncode}\n{out}".strip(), is_error=r.returncode != 0)
+    return ToolResult(f"exit code {proc.returncode}\n{out}".strip(), is_error=proc.returncode != 0)
 
 
 # --- web ---------------------------------------------------------------------

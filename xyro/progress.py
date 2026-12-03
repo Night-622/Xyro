@@ -42,6 +42,76 @@ def speed_event(t: dict) -> dict | None:
     return {"type": "speed", "tps": round(tps, 1)}
 
 
+async def until_stopped(source, stop: asyncio.Event | None) -> AsyncIterator:
+    """Yield from `source` until it ends or `stop` is set; stopping does not wait for the next item.
+
+    A model reading a long prompt can send nothing for minutes, so checking a flag between items
+    is not enough: this races each item against the stop signal and closes the source when it fires.
+    """
+    it = source.__aiter__()
+    if stop is None:
+        async for item in it:
+            yield item
+        return
+    stopper = asyncio.ensure_future(stop.wait())
+    try:
+        while True:
+            nxt = asyncio.ensure_future(it.__anext__())
+            done, _ = await asyncio.wait({nxt, stopper}, return_when=asyncio.FIRST_COMPLETED)
+            if nxt in done:
+                try:
+                    item = nxt.result()
+                except StopAsyncIteration:
+                    return
+                yield item
+                continue
+            nxt.cancel()
+            try:
+                await nxt
+            except BaseException:            # cancelled mid-read: expected
+                pass
+            return
+    finally:
+        stopper.cancel()
+        aclose = getattr(it, "aclose", None)
+        if aclose is not None:
+            try:
+                await aclose()
+            except BaseException:
+                pass
+
+
+async def wait_or_stop(aw, stop: asyncio.Event | None, timeout: float | None = None) -> str:
+    """Wait for `aw`: returns "done", "stopped" (Stop pressed) or "timeout". `aw` is cancelled unless done;
+    a failure inside it is re-raised."""
+    task = asyncio.ensure_future(aw)
+    waiters = {task}
+    stopper = asyncio.ensure_future(stop.wait()) if stop is not None else None
+    if stopper is not None:
+        waiters.add(stopper)
+    try:
+        done, _ = await asyncio.wait(waiters, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        if stopper is not None:
+            stopper.cancel()
+    if task in done:
+        task.result()
+        return "done"
+    task.cancel()
+    try:
+        await task
+    except BaseException:
+        pass
+    return "stopped" if stopper in done else "timeout"
+
+
+def kill_tree(pid: int) -> None:
+    """End a process and everything it started (PowerShell runs programs as children)."""
+    import subprocess
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
 async def with_heartbeats(queue: asyncio.Queue, interval: float) -> AsyncIterator:
     """Yield queue items until None; when nothing arrives for `interval` s, yield a heartbeat."""
     start = time.monotonic()

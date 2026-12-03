@@ -39,6 +39,11 @@ class ToolContext:
     ask: Callable[[str, list[dict], bool], Awaitable[dict]] | None = None
     checkpoint: Callable[[Path], None] | None = None  # saves a path's old state for Undo
     run_helper: Callable[[str, bool], Awaitable[str]] | None = None  # (task, read_only) -> helper's answer
+    stop_event: asyncio.Event | None = None          # set when the user presses Stop
+
+    @property
+    def stopped(self) -> bool:
+        return self.stop_event is not None and self.stop_event.is_set()
 
     async def save_checkpoint(self, path: Path) -> None:
         if self.checkpoint is not None:       # copying can take a while: keep the site responsive

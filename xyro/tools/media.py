@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from ..config import CUDA_BIN, MEDIA_DIR, ROOT, SD_BIN
+from ..progress import kill_tree, wait_or_stop
 from .base import Tool, ToolContext, ToolResult, i, params, s
 
 IMG = MEDIA_DIR / "image"
@@ -57,12 +58,13 @@ async def _run(ctx: ToolContext, args: list[str], label: str, timeout: int) -> t
                 if time.monotonic() - last > 2 and line:
                     last = time.monotonic()
                     await ctx.emit({"type": "progress", "text": f"{label}: {line[-160:]}"})
-        await asyncio.wait_for(asyncio.gather(pump(), proc.wait()), timeout=timeout)
-        code = proc.returncode
-    except asyncio.TimeoutError:
-        proc.kill()
-        code = -1
-        tail.append(f"timed out after {timeout}s")
+        ended = await wait_or_stop(asyncio.gather(pump(), proc.wait()), ctx.stop_event, timeout)
+        if ended == "done":
+            code = proc.returncode
+        else:
+            await asyncio.to_thread(kill_tree, proc.pid)
+            code = -1
+            tail.append("stopped by the user" if ended == "stopped" else f"timed out after {timeout}s")
     finally:
         await ctx.emit({"type": "progress", "text": f"{label}: done, reloading the chat model..."})
         await ctx.models.resume(resume) if ctx.models else None

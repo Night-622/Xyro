@@ -17,7 +17,7 @@ from .compact import compact
 from .models import ModelManager, cache_key, effective_ctx
 from .tools import ToolContext, ToolResult, tools_for
 from .tools.base import Refused
-from .progress import reading_event, speed_event
+from .progress import reading_event, speed_event, until_stopped, wait_or_stop
 from .prompt import build_messages, chat_context, stable_prompt
 
 MAX_STEPS = 60
@@ -47,7 +47,8 @@ class Agent:
             sub = {"id": f"{session.get('id', 'chat')}-helper", "messages": [{"role": "user", "content": task}],
                    "context": session.get("context"), "project": session.get("project"), "todos": []}
             sub_ctx = ToolContext(cfg=ctx.cfg, session=sub, approve=ctx.approve, emit=ctx.emit,
-                                  models=ctx.models, model_id=model_id, checkpoint=ctx.checkpoint)
+                                  models=ctx.models, model_id=model_id, checkpoint=ctx.checkpoint,
+                                  stop_event=ctx.stop_event)
             await ctx.emit({"type": "helper", "event": {"type": "start", "task": task, "read_only": read_only}})
             async for ev in self.run(sub, model_id, effort, sub_ctx, helper=True, read_only=read_only):
                 if session.get("stop"):
@@ -65,7 +66,12 @@ class Agent:
         spec = self.cfg.models[model_id]
         loading = asyncio.create_task(self.models.ensure(model_id))
         while not loading.done():
-            await asyncio.wait({loading}, timeout=1)
+            if await wait_or_stop(asyncio.shield(loading), ctx.stop_event, 1) == "stopped":
+                # The load carries on in the background (half-started servers are worse than a
+                # finished load), so the next message on this model starts sooner.
+                loading.add_done_callback(lambda t: t.cancelled() or t.exception())
+                yield {"type": "status", "text": "Stopped."}
+                return
             p = self.models.progress
             if not loading.done() and p["state"] == "loading":
                 yield {"type": "loading", "model": spec.display, "stage": p["stage"],
@@ -114,7 +120,9 @@ class Agent:
                         err = (await r.aread()).decode("utf-8", "replace")
                         yield {"type": "error", "text": f"Model server error {r.status_code}: {err[:500]}"}
                         return
-                    async for line in r.aiter_lines():
+                    # Stop ends the stream at once, even mid-prompt-reading; leaving this block
+                    # closes the connection, which makes llama-server stop working on it too.
+                    async for line in until_stopped(r.aiter_lines(), ctx.stop_event):
                         if session.get("stop"):
                             break
                         if not line.startswith("data: ") or line == "data: [DONE]":
@@ -144,6 +152,9 @@ class Agent:
                             c["args"] += fn.get("arguments") or ""
 
             session["ctx_used"] = sum(int(last_t.get(k) or 0) for k in ("cache_n", "prompt_n", "predicted_n"))
+            stopped = bool(session.get("stop") or ctx.stopped)
+            if stopped:
+                calls = {}                       # half-written tool calls must never run
             msg: dict = {"role": "assistant", "content": text}
             if thinking:
                 msg["reasoning_content"] = thinking
@@ -152,9 +163,12 @@ class Agent:
                                       "function": {"name": c["name"], "arguments": c["args"] or "{}"}}
                                      for k, c in sorted(calls.items())]
             session["messages"].append(msg)
-            if not session.get("stop"):
+            if not stopped:
                 await self.models.save_prompt(key)  # no-op once these instructions are saved
             yield {"type": "turn_end"}
+            if stopped:
+                yield {"type": "status", "text": "Stopped."}
+                return
             if not calls:
                 return
 
@@ -168,6 +182,8 @@ class Agent:
                 else:
                     result = None
                 yield {"type": "tool_start", "id": call["id"], "name": name, "args": args}
+                if result is None and (session.get("stop") or ctx.stopped):
+                    result = ToolResult("Stopped by the user; this tool did not run.", is_error=True)
                 if result is None:
                     tool = {t.name: t for t in tools}.get(name)   # includes MCP tools
                     if tool is None:

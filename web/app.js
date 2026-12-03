@@ -510,7 +510,7 @@ function setProg(v, prog, text, elapsed) {
   prog.textContent = elapsed ? `${text} · ${fmtTime(elapsed)}` : text;
   v.body.append(prog);  // keep it at the bottom of the reply
 }
-function setBusy(b) { state.busy = b; $("#send").hidden = b; $("#stop").hidden = !b; }
+function setBusy(b) { state.busy = b; $("#send").hidden = b; $("#stop").hidden = !b; $("#stop").disabled = false; $("#stop").textContent = "Stop"; }
 async function refreshStatus() {
   try { const r = await (await fetch("/api/models")).json(); state.models = r.models; renderModels(r.status); } catch {}
   refreshPending();
@@ -617,7 +617,13 @@ function syncPlan() { $("#plan-mode").parentElement.classList.toggle("on", $("#p
 $("#input").addEventListener("input", autosize);
 $("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
 $("#send").onclick = () => send();
-$("#stop").onclick = () => state.session && api(`/api/stop/${state.session}`, { method: "POST" });
+$("#stop").onclick = async () => {
+  if (!state.session) return;
+  const b = $("#stop");
+  b.disabled = true; b.textContent = "Stopping…";            // show it at once; the server follows within a moment
+  $("#model-status").textContent = "Stopping…";
+  try { await api(`/api/stop/${state.session}`, { method: "POST" }); } catch {}
+};
 $("#new-chat").onclick = newChat;
 $("#attach").onclick = () => $("#file-input").click();
 $("#file-input").onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ""; };

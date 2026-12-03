@@ -65,6 +65,7 @@ class Runner:
         self.active: dict[str, str] = {}               # chat id -> model id, for running chats
         self.approvals: dict[str, asyncio.Future] = {}
         self.questions: dict[str, asyncio.Future] = {}
+        self.stop_events: dict[str, asyncio.Event] = {}   # per running chat: Stop sets it, every wait listens
         self.servable: set[str] = set()                # files outside Xyro Files the page may show
         self.pending: dict[str, dict] = {}             # approvals from API chats, waiting on the site
         self.owner: dict[str, str] = {}                # approval/question id -> chat id
@@ -195,9 +196,10 @@ class Runner:
             await emit({"type": "question_done", "id": qid, **reply})
             return reply
 
+        stop_event = self.stop_events[sid] = asyncio.Event()
         ctx = ToolContext(cfg=self.cfg, session=s, approve=approve, emit=emit, models=self.models,
                           model_id=model_id, ask=ask if questions else None,
-                          checkpoint=lambda p: self.checkpoints.save(sid, turn, p))
+                          checkpoint=lambda p: self.checkpoints.save(sid, turn, p), stop_event=stop_event)
 
         async def worker():
             reply = {"role": "assistant", "model": model_id, "items": []}
@@ -214,6 +216,8 @@ class Runner:
             finally:
                 if self.active.get(sid) == model_id:
                     self.active.pop(sid, None)
+                if self.stop_events.get(sid) is stop_event:
+                    self.stop_events.pop(sid, None)
                 changed = self.checkpoints.changed(sid, turn)
                 if changed:
                     reply["checkpoint"] = {"turn": turn, "files": changed}
@@ -229,6 +233,9 @@ class Runner:
         """Stop one chat: its waiting approvals become "no" and its questions "no answer"."""
         if sid in self.sessions:
             self.sessions[sid]["stop"] = True
+        ev = self.stop_events.get(sid)
+        if ev is not None:
+            ev.set()                     # wakes the model stream, a loading wait, a running command
         for aid, fut in list(self.approvals.items()):
             if self.owner.get(aid) == sid and not fut.done():
                 fut.set_result((False, False))
