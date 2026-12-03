@@ -1,5 +1,6 @@
 import { marked } from "/static/vendor/marked.esm.js";
 import DOMPurify from "/static/vendor/purify.es.mjs";
+import { parseSlash, SLASH_HELP } from "/static/slash.js";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -7,7 +8,7 @@ const api = (path, opts = {}) => fetch(path, { ...opts, headers: { "x-xyro-token
 const md = (text) => { const d = el("div", "md"); d.innerHTML = DOMPurify.sanitize(marked.parse(text || "")); addCopyButtons(d); return d; };
 
 const IMG = /\.(png|jpe?g|webp|gif|bmp|svg)$/i, VID = /\.(mp4|webm|mov|m4v|ogv)$/i, M3D = /\.(glb|gltf|obj|stl|ply|fbx)$/i;
-const state = { session: localStorage.getItem("xyro.session") || null, model: localStorage.getItem("xyro.model"), models: [], busy: false, attachments: [], filesPath: "" };
+const state = { session: localStorage.getItem("xyro.session") || null, model: localStorage.getItem("xyro.model"), models: [], busy: false, attachments: [], filesPath: "", skills: [] };
 
 // ---------- models ----------
 async function loadModels() {
@@ -174,18 +175,66 @@ function approvalCard(v, ev) {
 }
 
 // ---------- sending ----------
-async function send(text) {
+// ---------- slash commands ----------
+function note(markdown) { welcome.remove(); const d = el("div", "note"); d.append(md(markdown)); $("#messages").append(d); scrollDown(true); }
+async function ensureSession() {
+  if (!state.session) { state.session = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join(""); localStorage.setItem("xyro.session", state.session); }
+  return state.session;
+}
+async function runSlash(cmd) {
+  switch (cmd.action) {
+    case "model": {
+      const m = state.models.find((x) => x.id === cmd.arg);
+      if (!m?.available) { note(`${m ? m.display : cmd.arg} isn't available yet.`); return null; }
+      state.model = m.id; localStorage.setItem("xyro.model", m.id); renderModels(); note(`Switched to **${m.display}**.`);
+      return cmd.rest || null;
+    }
+    case "plan": $("#plan-mode").checked = !$("#plan-mode").checked; $("#plan-mode").dispatchEvent(new Event("change")); note(`Plan mode **${$("#plan-mode").checked ? "on" : "off"}**.`); return null;
+    case "effort": $("#effort").value = cmd.arg; localStorage.setItem("xyro.effort", cmd.arg); note(`Effort: **${cmd.arg}**.`); return null;
+    case "compact": if (!state.session) { note("Nothing to shrink yet."); return null; } await send("/compact", { command: "compact" }); return null;
+    case "clear": newChat(); return null;
+    case "project": {
+      const sid = await ensureSession();
+      const r = await api(`/api/project/${sid}`, { method: "POST", body: JSON.stringify({ path: cmd.arg }) });
+      if (!r.ok) { note(`Couldn't use that folder: ${(await r.json()).detail || r.status}`); return null; }
+      const j = await r.json(); note(j.project ? `Working in **${j.project}** for this chat.` : "This chat no longer has a project folder.");
+      return null;
+    }
+    case "undo": {
+      const b = [...document.querySelectorAll("button.undo:not([disabled])")].pop();
+      if (b) b.click(); else note("Nothing to undo in this chat.");
+      return null;
+    }
+    case "skills": note("**Skills**
+" + (state.skills.map((k) => `- \`/${k.name}\` — ${k.description}`).join("
+") || "(none)")); return null;
+    case "help": note(SLASH_HELP); return null;
+    case "skill": return `Use the ${cmd.arg} skill. ${cmd.rest}`.trim();
+    default: note(`Unknown command \`/${cmd.arg}\`. Type \`/help\` for the list.`); return null;
+  }
+}
+
+async function send(text, opts = {}) {
   if (state.busy) return;
   text = (text ?? $("#input").value).trim();
   const files = state.attachments.map((a) => a.path);
   if (!text && !files.length) return;
+  if (!opts.command) {
+    const cmd = parseSlash(text, state.skills.map((k) => k.name));
+    if (cmd) {
+      $("#input").value = ""; autosize();
+      const next = await runSlash(cmd);
+      if (!next) return;
+      text = next;
+    }
+  }
   $("#input").value = ""; autosize(); state.attachments = []; renderAttachments();
   addUser(text, files);
   const v = startAssistant(state.model);
   const prog = el("div", "progress", ""); v.body.append(prog);
   setBusy(true);
   try {
-    const res = await api("/api/chat", { method: "POST", body: JSON.stringify({ session_id: state.session, message: text, attachments: files, model: state.model, effort: $("#effort").value, plan_mode: $("#plan-mode").checked }) });
+    const res = await api("/api/chat", { method: "POST", body: JSON.stringify({ session_id: state.session, command: opts.command, message: text, attachments: files, model: state.model, effort: $("#effort").value, plan_mode: $("#plan-mode").checked }) });
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
     const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
     for (;;) {
@@ -396,5 +445,6 @@ addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])
 
 await loadModels();
 await loadChats();
+try { state.skills = await (await fetch("/api/skills")).json(); } catch {}
 if (state.session) openChat(state.session).catch(newChat);
 setInterval(refreshStatus, 5000);

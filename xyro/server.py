@@ -24,6 +24,7 @@ from .checkpoints import Checkpoints
 from .progress import with_heartbeats
 from .prompt import chat_context
 from .tools import ToolContext
+from .tools.system import list_skills
 
 CFG = config.load()
 MODELS = ModelManager(CFG)
@@ -100,6 +101,11 @@ async def models():
                         "available": m.available(), "media": m.media,
                         "vision": bool(m.vision and m.vision.is_file()), "kind": m.kind}
                        for m in CFG.models.values()]}
+
+
+@app.get("/api/skills")
+async def skills():
+    return [{"name": k["name"], "description": k["description"]} for k in list_skills()]
 
 
 @app.get("/api/sessions")

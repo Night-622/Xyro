@@ -1,0 +1,38 @@
+// Run: node --test tests/js/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseSlash, SLASH_HELP } from "../../web/slash.js";
+
+const skills = ["roblox-luau", "skill-creator"];
+const p = (t) => parseSlash(t, skills);
+
+test("plain text is not a command", () => {
+  assert.equal(p("hello /mini"), null);
+  assert.equal(p(""), null);
+});
+test("model switches", () => {
+  assert.deepEqual(p("/mini"), { action: "model", arg: "xyro-mini", rest: "" });
+  assert.deepEqual(p("/xyro"), { action: "model", arg: "xyro", rest: "" });
+  assert.deepEqual(p("/max  explain this"), { action: "model", arg: "xyro-max", rest: "explain this" });
+  assert.deepEqual(p("/ultra"), { action: "model", arg: "xyro-ultra", rest: "" });
+});
+test("plan, compact, clear, undo, skills, help", () => {
+  for (const a of ["plan", "compact", "clear", "undo", "skills", "help"]) assert.equal(p("/" + a).action, a);
+});
+test("effort needs a real level", () => {
+  assert.deepEqual(p("/effort high"), { action: "effort", arg: "high", rest: "" });
+  assert.equal(p("/effort turbo").action, "unknown");
+});
+test("project takes the rest as a path", () => {
+  assert.deepEqual(p('/project C:\Games\My Obby'), { action: "project", arg: "C:\Games\My Obby", rest: "" });
+  assert.deepEqual(p("/project"), { action: "project", arg: "", rest: "" });
+});
+test("skills by name", () => {
+  assert.deepEqual(p("/roblox-luau make a part spawner"), { action: "skill", arg: "roblox-luau", rest: "make a part spawner" });
+});
+test("unknown commands", () => {
+  assert.deepEqual(p("/frobnicate x"), { action: "unknown", arg: "frobnicate", rest: "x" });
+});
+test("help text lists every command", () => {
+  for (const c of ["/mini", "/plan", "/effort", "/compact", "/clear", "/project", "/undo", "/skills", "/help"]) assert.ok(SLASH_HELP.includes(c));
+});
