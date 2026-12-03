@@ -12,7 +12,7 @@ def client_with_chats(tmp_path, monkeypatch, chats):
         (d / f"{c['id']}.json").write_text(json.dumps(c), encoding="utf-8")
     monkeypatch.setattr(srv.RUNNER, "chats", d)
     monkeypatch.setattr(srv.RUNNER, "sessions", {})
-    return TestClient(srv.app), srv, {"x-xyro-token": srv.TOKEN}
+    return TestClient(srv.app, base_url="http://127.0.0.1"), srv, {"x-xyro-token": srv.TOKEN}
 
 
 def chat(cid, title, *texts, **extra):
@@ -32,7 +32,7 @@ def test_rename_and_pin(tmp_path, monkeypatch):
     assert c.patch("/api/session/a", headers=h, json={"title": "  New title  "}).status_code == 200
     assert c.patch("/api/session/a", headers=h, json={"title": "   "}).status_code == 200    # ignored
     assert c.patch("/api/session/b", headers=h, json={"pinned": True}).status_code == 200
-    listed = {s["id"]: s for s in c.get("/api/sessions").json()}
+    listed = {s["id"]: s for s in c.get("/api/sessions", headers=h).json()}
     assert listed["a"]["title"] == "New title" and listed["a"]["pinned"] is False
     assert listed["b"]["pinned"] is True and listed["b"]["source"] == "site"
 

@@ -81,9 +81,7 @@ class Runner:
             else:
                 self.sessions[sid] = {"id": sid, "title": "New chat", "created": time.time(), "messages": [],
                                       "todos": [], "plan_mode": False, "auto": {}, "ui": []}
-        s = self.sessions[sid]
-        s["stop"] = False
-        return s
+        return self.sessions[sid]
 
     def save(self, s: dict) -> None:
         data = {k: v for k, v in s.items() if k != "stop"}
@@ -104,10 +102,13 @@ class Runner:
         s = self.session(sid)
         if model_id not in self.cfg.models:
             raise ValueError("unknown model")
+        if sid in self.active:           # this chat is still answering: one run per chat
+            return {"busy": self.busy_event(sid)}
         other = busy_conflict(self.active, sid, model_id)
         if other:  # don't switch models under a running chat
             return {"busy": self.busy_event(other)}
         self.active[sid] = model_id      # claimed now, so a second request can't slip in
+        s["stop"] = False
         s.setdefault("source", source)
         if plan_mode is not None:
             s["plan_mode"] = bool(plan_mode)

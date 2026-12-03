@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import time
 import uuid
@@ -91,7 +93,8 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
             folder = Path(str(body["project"])).expanduser().resolve()
             if not folder.is_dir():
                 return _err(400, f"No such folder: {folder}", "invalid_request_error")
-            s["project"], s["context"] = str(folder), chat_context(cfg, folder)
+            # Relative paths go there, but writes in it still follow the key's policy (project_by).
+            s["project"], s["project_by"], s["context"] = str(folder), "api", chat_context(cfg, folder)
         q = runner.start_chat(s["id"], str(body.get("message") or ""), model_id,
                               effort=EFFORTS.get(str(body.get("effort", "medium")), "medium"),
                               plan_mode=body.get("plan_mode"), source="api", key=key, key_lookup=keys.get)
@@ -158,7 +161,7 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
                         "invalid_request_error", "model_not_found")
         if body.get("tools"):
             return await passthrough(model_id, body)
-        return await full_agent(model_id, body, key)
+        return await full_agent(model_id, body, key, request)
 
     async def passthrough(model_id: str, body: dict):
         """The client runs its own tools: give it the plain model, nothing of Xyro's."""
@@ -199,13 +202,16 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
                         yield part
         return chunks()
 
-    async def full_agent(model_id: str, body: dict, key: dict):
+    async def full_agent(model_id: str, body: dict, key: dict, request: Request):
         msgs = [m for m in body.get("messages", []) if isinstance(m, dict)]
         system = "\n\n".join(_text(m) for m in msgs if m.get("role") in ("system", "developer"))
         convo = [m for m in msgs if m.get("role") in ("user", "assistant")]
         if not convo or convo[-1].get("role") != "user":
             return _err(400, "The last message must be from the user.", "invalid_request_error")
-        s, error = own_session(None, key, prefix="api-oa-")
+        # One chat per conversation: clients resend the whole history each turn.
+        first_user = _text(convo[0]) if convo[0].get("role") == "user" else ""
+        conv_id = hashlib.sha256("|".join((key["id"], system, first_user)).encode("utf-8")).hexdigest()[:16]
+        s, error = own_session(conv_id, key, prefix="api-oa-")
         if error:
             return error
         s["messages"] = [{"role": m["role"], "content": _text(m)} for m in convo[:-1]]
@@ -228,26 +234,44 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
             return {"id": cid, "object": "chat.completion.chunk", "created": created, "model": model_id,
                     "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
 
+        headers = {"Cache-Control": "no-cache", "x-xyro-session": s["id"]}
         if body.get("stream"):
             async def stream():
-                yield _sse(chunk({"role": "assistant", "content": ""}))
-                while (ev := await q.get()) is not None:
-                    d = _delta(ev)
-                    if d:
-                        yield _sse(chunk(d))
-                yield _sse(chunk({}, "stop"))
-                yield _sse("[DONE]")
-            return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+                finished = False
+                try:
+                    yield _sse(chunk({"role": "assistant", "content": ""}))
+                    while (ev := await q.get()) is not None:
+                        d = _delta(ev)
+                        if d:
+                            yield _sse(chunk(d))
+                    finished = True
+                    yield _sse(chunk({}, "stop"))
+                    yield _sse("[DONE]")
+                finally:
+                    if not finished:              # the client hung up: don't keep the model busy for nobody
+                        runner.stop(s["id"])
+            return StreamingResponse(stream(), media_type="text/event-stream", headers=headers)
 
         text = ""
-        while (ev := await q.get()) is not None:
+        while True:
+            try:
+                ev = await asyncio.wait_for(q.get(), timeout=2)
+            except TimeoutError:
+                if await request.is_disconnected():
+                    runner.stop(s["id"])
+                    return JSONResponse({"error": {"message": "client disconnected", "type": "cancelled"}},
+                                        status_code=499)
+                continue
+            if ev is None:
+                break
             text += _delta(ev).get("content", "")
         completion = max(1, len(text) // 4)                    # estimate: the agent may run several steps
         used = int(s.get("ctx_used", 0))
-        return {"id": cid, "object": "chat.completion", "created": created, "model": model_id,
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": max(0, used - completion), "completion_tokens": completion,
-                          "total_tokens": max(used, completion)}}
+        return JSONResponse({"id": cid, "object": "chat.completion", "created": created, "model": model_id,
+                             "choices": [{"index": 0, "message": {"role": "assistant", "content": text},
+                                          "finish_reason": "stop"}],
+                             "usage": {"prompt_tokens": max(0, used - completion), "completion_tokens": completion,
+                                       "total_tokens": max(used, completion)}}, headers=headers)
 
     return router
 

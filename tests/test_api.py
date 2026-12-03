@@ -163,7 +163,7 @@ def test_unknown_model_is_404_openai_style(tmp_path):
 def site_client(tmp_path, monkeypatch):
     import xyro.server as srv
     monkeypatch.setattr(srv, "KEYS", KeyStore(tmp_path / "site-keys.json"))
-    return TestClient(srv.app), srv        # no "with": the site's startup (which stops model servers) doesn't run
+    return TestClient(srv.app, base_url="http://127.0.0.1"), srv        # no "with": the site's startup (which stops model servers) doesn't run
 
 
 def test_site_key_management_needs_site_token(tmp_path, monkeypatch):

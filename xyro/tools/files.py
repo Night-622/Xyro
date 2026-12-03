@@ -13,10 +13,11 @@ from .base import Refused, Tool, ToolContext, ToolResult, b, i, params, s
 MAX_READ = 200_000          # characters returned by read_file
 TEXT_EXTS = None            # anything that decodes as UTF-8 is treated as text
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", ".cache"}
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", ".cache", ".xyro"}   # .xyro: Xyro's private data
 
 
 async def read_file(ctx: ToolContext, path: str, offset: int = 1, limit: int = 2000) -> ToolResult:
+    ctx.check_read(ctx.resolve(path))
     p = ctx.resolve(path)
     if not p.exists():
         return ToolResult(f"No such file: {p}", is_error=True)
@@ -169,6 +170,7 @@ async def move_path(ctx: ToolContext, source: str, destination: str) -> ToolResu
 
 async def copy_path(ctx: ToolContext, source: str, destination: str) -> ToolResult:
     src, dst = ctx.resolve(source), ctx.resolve(destination)
+    ctx.check_read(src)
     if not src.exists():
         return ToolResult(f"No such file or folder: {src}", is_error=True)
     if not await ctx.allow_write(dst, "Copy"):
@@ -207,8 +209,11 @@ async def zip_create(ctx: ToolContext, sources: list[str], zip_path: str) -> Too
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for src in sources:
             sp = ctx.resolve(src)
+            ctx.check_read(sp)
             if sp.is_dir():
                 for f in sp.rglob("*"):
+                    if any(part in SKIP_DIRS - {".git", "node_modules", ".venv"} for part in f.relative_to(sp).parts):
+                        continue                          # never Xyro's private data, caches or __pycache__
                     if f.is_file() and f != out:
                         z.write(f, Path(sp.name) / f.relative_to(sp)); n += 1
             elif sp.is_file():

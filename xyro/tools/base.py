@@ -76,9 +76,17 @@ class ToolContext:
                     "tools can't change it.")
         return None
 
+    def check_read(self, path: Path) -> None:
+        """Xyro's private data (chats, keys, undo history) can't be read by tools; its memory file can."""
+        priv = self.workspace / ".xyro"
+        if _inside(path, priv) and not _inside(path, priv / "memory.md"):
+            raise Refused("That's Xyro's private data folder (chats, keys, undo history); tools can't read it.")
+
     def in_workspace(self, path: Path) -> bool:
-        """Inside Xyro Files or the chat's project folder: places Xyro may change freely."""
-        for root in filter(None, (self.workspace, self.project)):
+        """Inside Xyro Files or a project folder Michael chose: places Xyro may change freely.
+        A project an app chose through the API only sets where relative paths go; writes there still ask."""
+        free_project = self.project if self.session.get("project_by", "site") == "site" else None
+        for root in filter(None, (self.workspace, free_project)):
             try:
                 path.resolve().relative_to(root.resolve())
                 return True

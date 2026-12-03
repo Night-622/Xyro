@@ -18,6 +18,7 @@ import uvicorn
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import config
 from .agent import Agent
@@ -70,6 +71,8 @@ async def lifespan(app: FastAPI):
     await MODELS.shutdown()
 
 app = FastAPI(title="Xyro", lifespan=lifespan)
+# Only requests addressed to this PC: stops "DNS rebinding" web pages from reaching the site as if local.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 KEYS = KeyStore(CFG.workspace / ".xyro" / "api-keys.json")
 app.include_router(make_router(RUNNER, KEYS, CFG))   # /v1/... for other apps, with API keys
@@ -120,9 +123,10 @@ def _chat_files(limit: int = 300):
 
 
 @app.get("/api/sessions")
-async def sessions():
+async def sessions(request: Request):
+    check(request)
     return [{"id": d["id"], "title": d.get("title", "Chat"), "updated": f.stat().st_mtime,
-             "pinned": bool(d.get("pinned")), "source": d.get("source", "site")}
+             "pinned": bool(d.get("pinned")), "source": d.get("source", "site"), "key_name": d.get("key_name")}
             for f, d in _chat_files() if "id" in d]
 
 
@@ -185,7 +189,8 @@ async def reveal(request: Request):
 
 
 @app.get("/api/session/{sid}")
-async def get_session(sid: str):
+async def get_session(sid: str, request: Request):
+    check(request)
     s = session(sid)
     return {"id": sid, "title": s["title"], "ui": s.get("ui", []), "todos": s.get("todos", []),
             "plan_mode": s.get("plan_mode", False)}
@@ -265,6 +270,9 @@ async def revoke_key(key_id: str, request: Request):
     check(request)
     if not KEYS.revoke(key_id):
         raise HTTPException(404)
+    for sid, s in list(RUNNER.sessions.items()):   # its running chats stop now, and their cards say no
+        if s.get("key_id") == key_id:
+            RUNNER.stop(sid)
     return {"ok": True}
 
 
@@ -277,6 +285,12 @@ async def key_policy(key_id: str, request: Request):
         raise HTTPException(400, str(e))
     if not ok:
         raise HTTPException(404)
+    if str((await request.json()).get("policy")) == "deny":      # tightened: waiting requests are refused
+        for aid, p in list(RUNNER.pending.items()):
+            if RUNNER.sessions.get(p["session"], {}).get("key_id") == key_id:
+                fut = RUNNER.approvals.get(aid)
+                if fut and not fut.done():
+                    fut.set_result((False, False))
     return {"ok": True}
 
 

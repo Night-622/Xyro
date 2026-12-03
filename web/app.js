@@ -42,7 +42,7 @@ function updateHint() {
 
 // ---------- chats ----------
 async function loadChats() {
-  try { state.chats = await (await fetch("/api/sessions")).json(); } catch { return; }
+  try { state.chats = await (await api("/api/sessions")).json(); } catch { return; }
   renderChats();
 }
 // The chat list: grouped by date (pinned first), filtered by the search box. All text via textContent.
@@ -77,7 +77,7 @@ function chatRow(c) {
   title.title = "Double-click to rename";
   title.ondblclick = (e) => { e.stopPropagation(); renameInline(row, title, c); };
   row.append(pin, title);
-  if ((c.source || "").startsWith("api")) { const b = el("small", "badge", "API"); b.title = "Started by an app using an API key"; row.append(b); }
+  if ((c.source || "").startsWith("api")) { const b = el("small", "badge", (c.key_name || "API").slice(0, 14)); b.title = `Started by an app using the API key "${c.key_name || "?"}"`; row.append(b); }
   const del = el("button", "del", "✕"); del.title = "Delete chat";
   del.onclick = async (e) => { e.stopPropagation(); if (!confirm("Delete this chat?")) return; await api(`/api/session/${c.id}`, { method: "DELETE" }); if (c.id === state.session) newChat(); loadChats(); };
   row.append(del);
@@ -206,7 +206,7 @@ function newChat() {
   $("#todos").hidden = true; $("#plan-mode").checked = false; syncPlan(); loadChats();
 }
 async function openChat(id) {
-  const s = await (await fetch(`/api/session/${id}`)).json();
+  const s = await (await api(`/api/session/${id}`)).json();
   state.session = id; localStorage.setItem("xyro.session", id);
   const box = $("#messages"); box.innerHTML = "";
   for (const m of s.ui || []) {
