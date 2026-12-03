@@ -1,6 +1,6 @@
 // Slash commands typed in the message box, Claude Code style.
 const MODELS = { nano: "xyro-nano", xyro: "xyro", pro: "xyro-pro", max: "xyro-max", ultra: "xyro-ultra", mini: "xyro" };
-const SIMPLE = ["plan", "compact", "clear", "undo", "skills", "help"];
+const SIMPLE = ["plan", "compact", "clear", "undo", "skills", "agents", "help"];
 const EFFORTS = ["low", "medium", "high", "max"];
 
 export const SLASH_HELP = [
@@ -13,6 +13,7 @@ export const SLASH_HELP = [
   "- `/project <folder>` — work in a folder (relative paths and XYRO.md/CLAUDE.md come from there); `/project` alone clears it",
   "- `/undo` — undo the file changes from the last reply that made any",
   "- `/skills` — list skills; `/<skill-name> <message>` — use a skill",
+  "- `/agents` — list the agent types Xyro can hand side tasks to",
   "- `/help` — this list",
 ].join("\n");
 

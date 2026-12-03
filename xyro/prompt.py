@@ -13,12 +13,14 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import Config
+from .agents import list_agents
 from .tools.system import list_skills
 
 
 def stable_prompt(cfg: Config, model_id: str, plan_mode: bool) -> str:
     spec = cfg.models[model_id]
     skills = "\n".join(f"- {s['name']}: {s['description']}" for s in list_skills()) or "(none yet)"
+    agents = "\n".join(f"- {a['name']}: {a['description']}" for a in list_agents()) or "(none yet)"
     names = ", ".join(f"{m.display} ({m.command})" for m in cfg.models.values())
     media = ("You can make images, short videos and 3D models, look at video frames and inspect 3D files "
              "with your media tools." if spec.media else
@@ -45,7 +47,11 @@ def stable_prompt(cfg: Config, model_id: str, plan_mode: bool) -> str:
 
 # Skills
 Skills are expert instructions for specific jobs. When a task matches one, call load_skill first.
-{skills}{plan}"""
+{skills}
+
+# Agents
+Hand a self-contained side task (searching many files, web research, a separate piece of work) to a subagent with the agent tool: it starts with an empty context, does the task with its own instructions and tools, and returns only its answer, which keeps your context small. Describe the task fully; it sees nothing of this chat. Subagents run one at a time.
+{agents}{plan}"""
 
 
 def project_instructions(folder: Path) -> str:
@@ -72,9 +78,20 @@ def chat_context(cfg: Config, project: Path | None = None) -> str:
             f"# Long-term memory (facts you saved earlier)\n{memory}{extra}\n[/Context]\n\n")
 
 
+def system_prompt(cfg: Config, model_id: str, session: dict) -> str:
+    """The stable prompt, plus a subagent's own instructions when this chat is a subagent's."""
+    base = stable_prompt(cfg, model_id, bool(session.get("plan_mode")))
+    sub = session.get("agent")
+    if not sub:
+        return base
+    return (f"{base}\n\n# You are the {sub['name']} subagent\nThe main Xyro chat gave you one task. Work alone: "
+            "you can't ask the user questions or start other agents. Your final message is the only thing the "
+            f"main chat sees, so make it a complete answer.\n\n{sub['body'].strip()}")
+
+
 def build_messages(cfg: Config, model_id: str, session: dict) -> list[dict]:
     """System instructions, then the chat, with the chat's context note on its first user message."""
-    msgs = [{"role": "system", "content": stable_prompt(cfg, model_id, bool(session.get("plan_mode")))}]
+    msgs = [{"role": "system", "content": system_prompt(cfg, model_id, session)}]
     history = session["messages"]
     ctx = session.get("context")
     first = next((i for i, m in enumerate(history) if m.get("role") == "user"), None)

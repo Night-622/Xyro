@@ -331,6 +331,24 @@ function approvalCard(v, ev) {
 
 // ---------- sending ----------
 // ---------- slash commands ----------
+async function showAgents() {
+  let list = null;
+  try { const r = await api("/api/agents"); if (r.ok) list = await r.json(); } catch {}
+  welcome.remove();
+  const d = el("div", "note");
+  d.append(el("strong", null, "Agents"));
+  const ul = el("ul");
+  for (const a of list || []) {
+    const li = el("li");
+    const extra = (a.model !== "inherit" ? ` (runs on ${a.model})` : "") + (a.source === "claude" ? " (from Claude)" : "");
+    li.append(el("code", null, a.name), ` — ${a.description}${extra}`);
+    ul.append(li);
+  }
+  if (!list) ul.append(el("li", null, "Couldn't load the agent list."));
+  else if (!list.length) ul.append(el("li", null, "(none)"));
+  d.append(ul, el("div", null, "Xyro hands side tasks to these by itself. You can also ask, e.g. \"use the explore agent to find where the shop UI is made\"."));
+  $("#messages").append(d); scrollDown(true);
+}
 function note(markdown) { welcome.remove(); const d = el("div", "note"); d.append(md(markdown)); $("#messages").append(d); scrollDown(true); }
 async function ensureSession() {
   if (!state.session) { state.session = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join(""); localStorage.setItem("xyro.session", state.session); }
@@ -361,6 +379,7 @@ async function runSlash(cmd) {
       return null;
     }
     case "skills": note("**Skills**\n" + (state.skills.map((k) => `- \`/${k.name}\` — ${k.description}`).join("\n") || "(none)")); return null;
+    case "agents": showAgents(); return null;
     case "help": note(SLASH_HELP); return null;
     case "skill": return `Use the ${cmd.arg} skill. ${cmd.rest}`.trim();
     default: note(`Unknown command \`/${cmd.arg}\`. Type \`/help\` for the list.`); return null;
@@ -406,7 +425,7 @@ function handle(v, prog, ev) {
     case "text": v.text += ev.text; v.flush(); break;
     case "turn_end": v.newTurn(); break;
     case "tool_start": toolStart(v, ev); setProg(v, prog, `Running ${ev.name}`); break;
-    case "tool_end": if (ev.name === "delegate") v.helper = null; toolEnd(v, ev); prog.dataset.base = ""; prog.textContent = ""; break;
+    case "tool_end": if (ev.name === "agent") v.helper = null; toolEnd(v, ev); prog.dataset.base = ""; prog.textContent = ""; break;
     case "progress": setProg(v, prog, ev.text); break;
     case "approval": approvalCard(v, ev); break;
     case "todos": renderTodos(ev.todos); break;
@@ -426,7 +445,9 @@ function handle(v, prog, ev) {
 function helperEvent(v, ev) {
   if (ev.type === "start" || !v.helper) {
     const d = el("details", "helper");
-    const sum = el("summary", null, `🧑‍🔧 Helper${ev.read_only === false ? "" : " (look only)"}: ${(ev.task || "").slice(0, 90)}`);
+    const who = ev.agent ? `${ev.agent} agent` : "Helper";
+    const on = ev.model ? ` on ${ev.model}` : "";
+    const sum = el("summary", null, `🧑‍🔧 ${who}${on}${ev.read_only === false ? "" : " (look only)"}: ${(ev.task || "").slice(0, 90)}`);
     const log = el("div", "helper-log"); const out = el("div", "helper-out");
     d.append(sum, log, out); v.body.append(d); v.helper = { d, log, out, text: "" }; v.textEl = null;
     if (ev.type === "start") return;

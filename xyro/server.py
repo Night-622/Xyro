@@ -22,6 +22,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import config
 from .agent import Agent
+from .agents import list_agents
 from .models import ModelError, ModelManager
 from .api import make_router
 from .apikeys import KeyStore
@@ -111,6 +112,12 @@ async def models():
 @app.get("/api/skills")
 async def skills():
     return [{"name": k["name"], "description": k["description"]} for k in list_skills()]
+
+
+@app.get("/api/agents")
+async def agent_types(request: Request):
+    check(request)
+    return [{k: a[k] for k in ("name", "description", "model", "tools", "source")} for a in list_agents()]
 
 
 def _chat_files(limit: int = 300):

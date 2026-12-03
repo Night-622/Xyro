@@ -18,7 +18,8 @@ from .models import ModelManager, cache_key, effective_ctx
 from .tools import ToolContext, ToolResult, tools_for
 from .tools.base import Refused
 from .progress import reading_event, speed_event, until_stopped, wait_or_stop
-from .prompt import build_messages, chat_context, stable_prompt
+from .agents import model_id as model_id_for
+from .prompt import build_messages, chat_context, system_prompt
 
 MAX_STEPS = 60
 
@@ -41,32 +42,58 @@ class Agent:
     def __init__(self, cfg: Config, models: ModelManager):
         self.cfg, self.models = cfg, models
 
+    def _subagent_model(self, agent_def: dict, model_id: str, ctx: ToolContext) -> str:
+        """The agent's own model if it is set up and this chat may switch to it, else the chat's model."""
+        want = model_id_for(agent_def) or model_id
+        spec = self.cfg.models.get(want)
+        if want == model_id or spec is None or not spec.available():
+            return model_id
+        if ctx.claim_model is not None and not ctx.claim_model(want):
+            return model_id   # another chat is running: switching models would cut it off
+        return want
+
     def _helper_runner(self, session: dict, model_id: str, effort: str, ctx: ToolContext):
-        """A helper: same model, fresh context, one task. Its events show in a Helper card."""
-        async def run_helper(task: str, read_only: bool) -> str:
+        """A subagent: fresh context, its type's instructions, tools and model, one task. Shown in a Helper card."""
+        async def run_helper(agent_def: dict, task: str) -> str:
+            sub_model = self._subagent_model(agent_def, model_id, ctx)
             sub = {"id": f"{session.get('id', 'chat')}-helper", "messages": [{"role": "user", "content": task}],
-                   "context": session.get("context"), "project": session.get("project"), "todos": []}
+                   "context": session.get("context"), "project": session.get("project"), "todos": [],
+                   "agent": agent_def}
             sub_ctx = ToolContext(cfg=ctx.cfg, session=sub, approve=ctx.approve, emit=ctx.emit,
-                                  models=ctx.models, model_id=model_id, checkpoint=ctx.checkpoint,
+                                  models=ctx.models, model_id=sub_model, checkpoint=ctx.checkpoint,
                                   stop_event=ctx.stop_event)
-            await ctx.emit({"type": "helper", "event": {"type": "start", "task": task, "read_only": read_only}})
-            async for ev in self.run(sub, model_id, effort, sub_ctx, helper=True, read_only=read_only):
-                if session.get("stop"):
-                    sub["stop"] = True
-                await ctx.emit({"type": "helper", "event": ev})
+            spec = self.cfg.models[sub_model]
+            read_only = all(t.read_only for t in self._agent_tools(agent_def, spec.media))
+            await ctx.emit({"type": "helper", "event": {"type": "start", "agent": agent_def["name"], "task": task,
+                                                        "read_only": read_only, "model": spec.display}})
+            try:
+                async for ev in self.run(sub, sub_model, effort, sub_ctx, helper=True):
+                    if session.get("stop"):
+                        sub["stop"] = True
+                    await ctx.emit({"type": "helper", "event": ev})
+            finally:
+                if sub_model != model_id and ctx.claim_model is not None:
+                    ctx.claim_model(model_id)   # the chat is back on its own model (loaded before its next step)
             last = next((m for m in reversed(sub["messages"]) if m.get("role") == "assistant"), {})
             return str(last.get("content") or "")
         return run_helper
 
-    async def run(self, session: dict, model_id: str, effort: str, ctx: ToolContext,
-                  command: str | None = None, helper: bool = False,
-                  read_only: bool = False) -> AsyncIterator[dict]:
-        if not helper:
-            ctx.run_helper = self._helper_runner(session, model_id, effort, ctx)
+    @staticmethod
+    def _agent_tools(agent_def: dict | None, media: bool, plan_mode: bool = False, helper: bool = True):
+        """The tools a run may use: a subagent gets only its type's list (never agent, ask_user...)."""
+        tools = tools_for(media, plan_mode, helper=helper)
+        allowed = (agent_def or {}).get("tools")
+        if allowed is not None:
+            tools = [t for t in tools if t.name in allowed]
+        return tools
+
+    async def _ensure(self, model_id: str, stop: asyncio.Event | None) -> AsyncIterator[dict]:
+        """Load `model_id` if another one is in memory (a subagent may have switched), showing progress.
+        Pressing Stop ends the wait at once (the caller checks ctx.stopped afterwards)."""
         spec = self.cfg.models[model_id]
         loading = asyncio.create_task(self.models.ensure(model_id))
         while not loading.done():
-            if await wait_or_stop(asyncio.shield(loading), ctx.stop_event, 1) == "stopped":
+            if await wait_or_stop(asyncio.shield(loading), stop, 1) == "stopped":
                 # The load carries on in the background (half-started servers are worse than a
                 # finished load), so the next message on this model starts sooner.
                 loading.add_done_callback(lambda t: t.cancelled() or t.exception())
@@ -77,6 +104,16 @@ class Agent:
                 yield {"type": "loading", "model": spec.display, "stage": p["stage"],
                        "fraction": p["fraction"], "elapsed": p["elapsed"]}
         loading.result()  # re-raises a load failure
+
+    async def run(self, session: dict, model_id: str, effort: str, ctx: ToolContext,
+                  command: str | None = None, helper: bool = False) -> AsyncIterator[dict]:
+        if not helper:
+            ctx.run_helper = self._helper_runner(session, model_id, effort, ctx)
+        spec = self.cfg.models[model_id]
+        async for ev in self._ensure(model_id, ctx.stop_event):
+            yield ev
+        if ctx.stopped:
+            return
         yield {"type": "status", "text": ""}
         sees = bool(spec.vision and spec.vision.is_file())
         session.setdefault("context", chat_context(
@@ -94,16 +131,19 @@ class Agent:
             if session.get("stop"):
                 yield {"type": "status", "text": "Stopped."}
                 return
+            if step:   # only one model fits in memory: a subagent may have loaded another since the last step
+                async for ev in self._ensure(model_id, ctx.stop_event):
+                    yield ev
+                if ctx.stopped:
+                    return
             if session.get("ctx_used", 0) > 0.75 * limit:   # the next request might not fit
                 yield {"type": "status", "text": "Shrinking the chat to fit…"}
                 await compact(self.models.base_url, session, limit)
                 yield {"type": "status", "text": ""}
             plan_mode = bool(session.get("plan_mode"))
-            tools = tools_for(spec.media, plan_mode, helper=helper)
-            if read_only:
-                tools = [t for t in tools if t.read_only]
+            tools = self._agent_tools(session.get("agent"), spec.media, plan_mode, helper)
             schemas = [t.schema() for t in tools]
-            key = cache_key(model_id, stable_prompt(self.cfg, model_id, plan_mode), schemas)
+            key = cache_key(model_id, system_prompt(self.cfg, model_id, session), schemas)
             if await self.models.restore_prompt(key):
                 yield {"type": "status", "text": "Loaded saved instructions"}
             messages = build_messages(self.cfg, model_id, session)

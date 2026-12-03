@@ -322,14 +322,43 @@ async def propose_change(ctx: ToolContext, summary: str, changes: list[dict]) ->
     return await propose(ctx, summary, changes)
 
 
-# --- helper agents ---------------------------------------------------------------
-async def delegate(ctx: ToolContext, task: str, read_only: bool = True) -> ToolResult:
-    """Hand a self-contained task to a helper with a fresh context; returns its final answer."""
+# --- subagents -------------------------------------------------------------------
+async def agent(ctx: ToolContext, agent_type: str, task: str) -> ToolResult:
+    """Hand a self-contained task to a subagent with a fresh context; returns its final answer."""
+    from .. import agents
     if ctx.run_helper is None:
-        return ToolResult("Helpers can't start helpers. Do this step yourself.", is_error=True)
-    answer = await ctx.run_helper(task, bool(read_only))
-    return ToolResult(f"Helper's answer:\n{answer}" if answer.strip() else "The helper finished without an answer.",
-                      is_error=not answer.strip())
+        return ToolResult("Subagents can't start subagents. Do this step yourself.", is_error=True)
+    a = agents.get_agent(agent_type)
+    if a is None:
+        names = ", ".join(x["name"] for x in agents.list_agents()) or "(none)"
+        return ToolResult(f"No agent type {agent_type!r}. Available: {names}.", is_error=True)
+    answer = await ctx.run_helper(a, task)
+    return ToolResult(f"The {a['name']} agent's answer:\n{answer}" if answer.strip()
+                      else f"The {a['name']} agent finished without an answer.", is_error=not answer.strip())
+
+
+async def save_agent(ctx: ToolContext, name: str, description: str, tools: str | list = "",
+                     model: str = "inherit", body: str = "") -> ToolResult:
+    from .. import agents
+    if not agents.NAME_RE.fullmatch(name or ""):
+        return ToolResult("Agent names are lowercase letters, digits and dashes (up to 49).", is_error=True)
+    model = (model or "inherit").strip().lower()
+    if model not in agents.MODEL_IDS:
+        return ToolResult(f"model must be one of: {', '.join(agents.MODEL_IDS)}.", is_error=True)
+    names = tools if isinstance(tools, list) else str(tools or "").split(",")
+    names = [t.strip() for t in names if str(t).strip()]
+    desc = " ".join(str(description).split())   # one line: the frontmatter is line by line
+    if not desc or not str(body).strip():
+        return ToolResult("An agent needs a description and instructions (body).", is_error=True)
+    tools_line = f"tools: {', '.join(names)}\n" if names else ""
+    content = f"---\nname: {name}\ndescription: {desc}\n{tools_line}model: {model}\n---\n\n{str(body).strip()}\n"
+    path = agents.AGENTS_DIR / f"{name}.md"
+    verb = "Update" if path.exists() else "Add"
+    if not await ctx.approve(f"{verb} agent '{name}'", content, "skill"):   # agents change Xyro itself
+        return ToolResult("The user declined this agent.", is_error=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return ToolResult(f"Saved agent {name} at {path}. It is available from the next message.", files=[str(path)])
 
 
 TOOLS = [
@@ -344,12 +373,19 @@ TOOLS = [
                     "new_text": {"type": "string", "description": "replacement text"}},
                     "required": ["path"]}}),
          propose_change),
-    Tool("delegate", "Give a self-contained side task (searching, reading many files, research) to a helper "
-         "with a fresh, empty context, and get back only its answer. Keeps your own context small. Describe "
-         "the task fully: the helper sees nothing of this chat. read_only (default true) means it can look but "
-         "not change anything.",
-         params(["task"], task=s("complete instructions for the helper"),
-                read_only={"type": "boolean", "description": "default true"}), delegate),
+    Tool("agent", "Give a self-contained side task to a subagent (types are listed under Agents in your "
+         "instructions). It starts with a fresh, empty context, works with its own instructions and tools, and "
+         "returns only its final answer. Keeps your own context small. Describe the task fully: the subagent "
+         "sees nothing of this chat.",
+         params(["agent_type", "task"], agent_type=s("agent type name, e.g. explore"),
+                task=s("complete instructions for the subagent")), agent),
+    Tool("save_agent", "Create or update an agent type (asks the user). The file uses Claude Code's agent format.",
+         params(["name", "description", "body"], name=s("kebab-case name"),
+                description=s("one line: what it does and WHEN to use it"),
+                tools=s("comma-separated tool names it may use; empty = all tools"),
+                model={"type": "string", "enum": ["inherit", "nano", "xyro", "pro", "max", "ultra"],
+                       "description": "model it runs on; inherit (default) = the chat's model"},
+                body=s("markdown instructions for the agent")), save_agent),
     Tool("web_screenshot", "Take a screenshot of a web page or a local .html file (headless Edge). Models that "
          "can see images get to look at it; use it to check pages you build.",
          params(["url"], url=s("http(s) address, file:/// URL or local .html path"),

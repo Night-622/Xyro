@@ -38,7 +38,9 @@ class ToolContext:
     # (question, options [{label, description}], multi) -> {"answers": [labels], "other": text}
     ask: Callable[[str, list[dict], bool], Awaitable[dict]] | None = None
     checkpoint: Callable[[Path], None] | None = None  # saves a path's old state for Undo
-    run_helper: Callable[[str, bool], Awaitable[str]] | None = None  # (task, read_only) -> helper's answer
+    run_helper: Callable[[dict, str], Awaitable[str]] | None = None  # (agent type, task) -> subagent's answer
+    # (model id) -> may this chat switch to that model now? (No while another chat is running.) None = yes.
+    claim_model: Callable[[str], bool] | None = None
     stop_event: asyncio.Event | None = None          # set when the user presses Stop
 
     @property
