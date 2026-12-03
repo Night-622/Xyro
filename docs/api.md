@@ -5,7 +5,8 @@ this PC. Create a key on the site (**🔑 API keys** in the sidebar). It's shown
 Send it as `Authorization: Bearer xyro_…` (or `x-api-key: xyro_…`).
 
 Model names: `xyro-mini`, `xyro`, `xyro-max`, `xyro-ultra` (`GET /v1/models` lists the ones available).
-Only one model fits in memory: if another chat is using a different model, you get `409 model_busy`.
+Only one model fits in memory: if another chat is using a different model (or the same chat is still
+answering), the OpenAI endpoint answers `409 model_busy` and the native stream sends a `busy` event.
 
 ## What a key may do
 
@@ -56,7 +57,10 @@ curl http://127.0.0.1:8800/v1/chat/completions \
 
 Body: `{"message": "...", "model": "xyro-mini", "session_id": "my-chat", "effort": "medium",
 "plan_mode": false, "project": "C:/Games/My Obby"}`. Everything except `message` is optional. Reusing a
-`session_id` continues that chat; chats belong to the key that started them.
+`session_id` continues that chat; chats belong to the key that started them. A `project` folder sets where
+relative paths go; writing there still follows the key's policy (only folders you choose on the site
+with `/project` let Xyro write without asking). Each response's `session` event (and, for the
+OpenAI endpoint, the `x-xyro-session` header) gives the chat id, so you can stop it.
 
 ```python
 import json, httpx
