@@ -24,7 +24,9 @@ def test_moe_models_keep_experts_in_ram_by_default(tmp_path):
 def test_fit_placement_leaves_layers_and_experts_to_llama_fit(tmp_path):
     # Ultra's dense weights alone are 21 GiB: forcing them all onto the 8 GB GPU
     # left no room for the compute buffer, so --fit must be free to choose.
-    a = args(tmp_path, spec(tmp_path, "moe-streamed", placement="fit"))
+    s = spec(tmp_path, "moe-streamed", placement="fit")
+    s.ubatch = 2048
+    a = args(tmp_path, s)
     assert "-ngl" not in a and "-ot" not in a
     assert "--fit-target" in a and a[a.index("-ub") + 1] == "2048"
 
@@ -67,3 +69,13 @@ def test_args_have_one_slot_and_save_path(tmp_path):
     assert a[a.index("-np") + 1] == "1"
     folder = tmp_path / "ws" / ".xyro" / "prompt-cache"
     assert a[a.index("--slot-save-path") + 1] == str(folder) and folder.is_dir()
+
+
+def test_ubatch_and_threads_from_config(tmp_path):
+    s = spec(tmp_path, "moe-streamed")
+    s.ubatch, s.threads = 4096, 16
+    a = args(tmp_path, s)
+    assert a[a.index("-ub") + 1] == "4096" and a[a.index("-b") + 1] == "4096"
+    assert a[a.index("-t") + 1] == "16"
+    plain = args(tmp_path, spec(tmp_path, "moe"))
+    assert "-ub" not in plain and plain[plain.index("-t") + 1] == "8"

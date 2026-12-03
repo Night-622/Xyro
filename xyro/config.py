@@ -31,6 +31,8 @@ class ModelSpec:
     # experts into RAM; "fit" lets llama.cpp's --fit choose, for models whose dense
     # weights alone outgrow the GPU (Xyro Ultra: 21 GiB).
     placement: str = "experts-in-ram"
+    ubatch: int | None = None    # prompt batch size (-b/-ub); bigger = fewer passes over streamed experts
+    threads: int = 8             # CPU threads; 8 = the P-cores
 
     def main_file(self) -> Path | None:
         """The GGUF to load: the file itself, or the first shard of a split model."""
@@ -100,6 +102,8 @@ def load() -> Config:
             media=bool(m.get("media", False)),
             vision=Path(m["vision"]) if m.get("vision") else None,
             placement=m.get("placement", "experts-in-ram"),
+            ubatch=int(m["ubatch"]) if m.get("ubatch") else None,
+            threads=int(m.get("threads", 8)),
         )
     cfg.workspace.mkdir(parents=True, exist_ok=True)
     return cfg

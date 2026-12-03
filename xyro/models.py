@@ -78,7 +78,7 @@ class ModelManager:
             "-c", str(min(spec.ctx, 8192) if spec.kind == "moe-streamed" else spec.ctx),
             "-fa", "on",
             "--jinja",
-            "-t", "8",                  # the 8 P-cores; E-cores slow token generation down
+            "-t", str(spec.threads),    # default 8 = the P-cores; E-cores can slow generation down
             "--no-webui",
             "--fit-target", "900",      # leave ~0.9 GB VRAM for Windows and the display
             "-np", "1",                 # one chat at a time; its slot is what gets saved to disk
@@ -88,9 +88,10 @@ class ModelManager:
         # to RAM itself and fills the GPU with as many dense layers as fit.
         if spec.kind in ("moe", "moe-streamed") and spec.placement != "fit":
             a += ["-ngl", "all", "-ot", "exps=CPU"]
-        if spec.kind == "moe-streamed":
-            # Each prompt batch streams the experts from disk once: bigger batches, fewer passes.
-            a += ["-b", "2048", "-ub", "2048"]
+        if spec.ubatch:
+            # For streamed models each prompt batch reads the experts from disk once:
+            # bigger batches, fewer passes.
+            a += ["-b", str(spec.ubatch), "-ub", str(spec.ubatch)]
         if spec.vision and spec.vision.is_file():
             a += ["--mmproj", str(spec.vision)]
         else:
