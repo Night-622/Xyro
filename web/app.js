@@ -684,7 +684,9 @@ $("#close-keys").onclick = () => { $("#keys-panel").hidden = true; };
 // ---------- settings ----------
 async function showSettings() {
   $("#keys-panel").hidden = true; $("#files-panel").hidden = true; $("#settings-panel").hidden = false;
+  $("#settings-panel").dataset.loaded = "";
   try { const s = await (await api("/api/settings")).json(); $("#set-personality").checked = !!s.personality; } catch {}
+  $("#settings-panel").dataset.loaded = "1";
 }
 $("#open-settings").onclick = showSettings;
 $("#close-settings").onclick = () => { $("#settings-panel").hidden = true; };

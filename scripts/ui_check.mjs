@@ -160,7 +160,7 @@ async function settingsChecks() {
   await open(1300);
   const names = () => js(`[...document.querySelectorAll("#model-picker .model .name")].map((n) => n.textContent).join(",")`);
   await clickAt("#open-settings");
-  const shown = await until(`!document.querySelector("#settings-panel").hidden && document.querySelector("#set-personality") !== null`);
+  const shown = await until(`!document.querySelector("#settings-panel").hidden && document.querySelector("#settings-panel").dataset.loaded === "1"`);
   check("Settings panel opens", shown);
   const wasOn = await js(`document.querySelector("#set-personality").checked`);
   check("Personality is on by default", wasOn);
