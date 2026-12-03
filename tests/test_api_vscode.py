@@ -87,3 +87,56 @@ def test_undo_with_nothing_recorded_restores_nothing(tmp_path):
     r = client.post(f"/v1/xyro/undo/{sid}/7", headers=auth(plain))
     assert r.status_code == 200 and r.json()["restored"] == []
     assert target.read_text(encoding="utf-8") == "new"
+
+
+# --- diffs: the file as it was before a turn, from the turn's checkpoint --------------------------------
+def test_session_event_gives_the_turn(tmp_path):
+    client, keys, *_ = make_app(tmp_path)
+    _, plain = keys.create("app")
+    for n in (1, 2):
+        with client.stream("POST", "/v1/xyro/chat", headers=auth(plain),
+                           json={"message": "hi", "model": "xyro", "session_id": "t"}) as r:
+            assert events(r)[0]["turn"] == n
+
+
+def test_original_gives_the_file_before_the_turn(tmp_path):
+    client, keys, runner, *_ = make_app(tmp_path)
+    _, plain = keys.create("app")
+    sid, target = _chat_with_a_change(client, plain, runner, tmp_path)
+    r = client.get(f"/v1/xyro/original/{sid}/1", headers=auth(plain), params={"path": str(target)})
+    assert r.status_code == 200 and r.json() == {"path": str(target.resolve()), "existed": True, "text": "old"}
+
+
+def test_original_of_a_new_file_says_it_did_not_exist(tmp_path):
+    client, keys, runner, *_ = make_app(tmp_path)
+    _, plain = keys.create("app")
+    sid, _ = _chat_with_a_change(client, plain, runner, tmp_path)
+    new = tmp_path / "proj" / "new.lua"
+    runner.checkpoints.save(sid, 1, new)
+    new.write_text("made", encoding="utf-8")
+    r = client.get(f"/v1/xyro/original/{sid}/1", headers=auth(plain), params={"path": str(new)})
+    assert r.json() == {"path": str(new.resolve()), "existed": False, "text": ""}
+
+
+def test_original_only_reads_files_the_turn_saved(tmp_path):
+    client, keys, runner, *_ = make_app(tmp_path)
+    _, a = keys.create("a")
+    _, b = keys.create("b")
+    sid, target = _chat_with_a_change(client, a, runner, tmp_path)
+    other = tmp_path / "secret.txt"
+    other.write_text("no", encoding="utf-8")
+    assert client.get(f"/v1/xyro/original/{sid}/1", headers=auth(a), params={"path": str(other)}).status_code == 404
+    assert client.get(f"/v1/xyro/original/{sid}/2", headers=auth(a), params={"path": str(target)}).status_code == 404
+    assert client.get(f"/v1/xyro/original/{sid}/1", headers=auth(b), params={"path": str(target)}).status_code == 404
+    assert client.get(f"/v1/xyro/original/{sid}/1", params={"path": str(target)}).status_code == 401
+
+
+def test_original_of_a_binary_file_is_refused(tmp_path):
+    client, keys, runner, *_ = make_app(tmp_path)
+    _, plain = keys.create("app")
+    sid, _ = _chat_with_a_change(client, plain, runner, tmp_path)
+    img = tmp_path / "proj" / "a.png"
+    img.write_bytes(b"\x89PNG\x00\xff\xfe")
+    runner.checkpoints.save(sid, 1, img)
+    r = client.get(f"/v1/xyro/original/{sid}/1", headers=auth(plain), params={"path": str(img)})
+    assert r.status_code == 415

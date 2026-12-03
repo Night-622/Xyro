@@ -108,7 +108,8 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
                               plan_mode=body.get("plan_mode"), source="api", key=key, key_lookup=keys.get)
 
         async def stream():
-            yield _sse({"type": "session", "id": s["id"], "title": s["title"]})
+            # turn: this reply's number, for /v1/xyro/original and /v1/xyro/undo
+            yield _sse({"type": "session", "id": s["id"], "title": s["title"], "turn": s.get("turn", 0)})
             if isinstance(q, dict):
                 yield _sse(q["busy"])
             else:
@@ -166,6 +167,32 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
         if sid in runner.active:
             return _err(409, "Wait for this chat to finish, or stop it, before undoing.", "conflict")
         return {"restored": runner.undo(sid, turn)}
+
+    @router.get("/v1/xyro/original/{sid}/{turn}")
+    async def native_original(sid: str, turn: int, path: str, request: Request):
+        """A text file as it was before one turn of this key's chat changed it (for showing a diff).
+        Only files that turn saved a checkpoint of; nothing else can be read here."""
+        key = key_of(request)
+        if not key:
+            return unauthorized()
+        if not runner.known(sid) or runner.session(sid).get("key_id") != key["id"]:
+            return _err(404, "No such chat for this key.", "invalid_request_error")
+        found = runner.checkpoints.original(sid, turn, path)
+        if found is None:
+            return _err(404, "That reply didn't save a copy of this file.", "invalid_request_error")
+        kind, backup = found
+        text = ""
+        if kind == "file":
+            if backup.stat().st_size > 5 * 1024 * 1024:
+                return _err(413, "That file is too big to show a diff for.", "invalid_request_error")
+            data = backup.read_bytes()
+            try:
+                if b"\x00" in data:
+                    raise UnicodeDecodeError("utf-8", data, 0, 1, "binary")
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                return _err(415, "That file isn't text, so it has no diff.", "invalid_request_error")
+        return {"path": str(Path(path).resolve()), "existed": kind == "file", "text": text}
 
     # --- OpenAI-compatible ---------------------------------------------------------------------
     @router.post("/v1/chat/completions")
