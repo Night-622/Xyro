@@ -75,8 +75,19 @@ def test_restore_removes_folders_the_change_created(tmp_path):
     cp.save("s", 1, f)
     f.parent.mkdir(parents=True)
     f.write_text("x")
-    cp.restore("s", 1)
+    import time
+    cp.restore("s", 1, ended=time.time())        # nothing changed in it since the turn ended
     assert not (tmp_path / "made").exists() and tmp_path.exists()
+
+
+def test_restore_keeps_a_created_folder_when_it_cant_tell_when_the_turn_ended(tmp_path):
+    cp = Checkpoints(tmp_path / "cp")
+    f = tmp_path / "made" / "xyro.txt"
+    cp.save("s", 1, f)
+    f.parent.mkdir(parents=True)
+    f.write_text("x")
+    cp.restore("s", 1)                            # old records: no end time, so never delete
+    assert f.exists()
 
 
 def test_restore_only_touches_recorded_paths(tmp_path):

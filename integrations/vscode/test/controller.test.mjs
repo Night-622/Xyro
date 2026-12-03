@@ -169,3 +169,26 @@ test("restored chats don't look busy and keep at most the last 300 items when sa
   assert.equal(h.saved.items.length, 300);
   assert.equal(h.saved.items[0].text, "50");
 });
+
+test("stop pressed before Xyro names the chat still stops it once the name arrives", async () => {
+  let sendSession, release;
+  const { server, seen, url } = await fakeXyro({
+    "/v1/xyro/chat": (req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(": waiting for the model\n\n");
+      sendSession = () => res.write(`data: ${JSON.stringify({ type: "session", id: "api-9", turn: 1 })}\n\n`);
+      release = () => res.end(`data: {"type":"done"}\n\n`);
+    },
+    "/v1/xyro/stop/": (req, res) => { res.writeHead(200); res.end('{"ok":true}'); release(); },
+  });
+  try {
+    const c = new ChatController(host(), () => new XyroClient(url, KEY), null, undefined, 0);
+    const running = c.send("long job", MODEL);
+    while (!sendSession) await new Promise((r) => setTimeout(r, 5));
+    await c.stop();                                   // no chat id yet
+    assert.equal(c.state.busy, true);                 // still listening: the reply is still running in Xyro
+    sendSession();
+    await running;
+    assert.equal(seen.at(-1).url, "/v1/xyro/stop/api-9");
+  } finally { server.close(); }
+});

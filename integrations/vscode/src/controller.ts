@@ -25,6 +25,7 @@ export class ChatController {
   private sentRev = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private abort: AbortController | null = null;
+  private stopWanted = false;               // Stop pressed before Xyro named the chat
   private wasBusy = false;
   private chat = 0;                         // bumped by New chat: a reply still arriving is ignored
 
@@ -80,7 +81,15 @@ export class ChatController {
     this.apply({ type: "x_user", text, model: model.display });
     const abort = (this.abort = new AbortController());
     const chat = this.chat;
-    const apply = (ev: XyroEvent) => { if (chat === this.chat) this.apply(ev); };
+    this.stopWanted = false;
+    const apply = (ev: XyroEvent) => {
+      if (chat !== this.chat) return;
+      this.apply(ev);
+      if (this.stopWanted && this.state.sessionId && ev.type === "session") {   // Stop came before the chat's name
+        this.stopWanted = false;
+        void this.stop();
+      }
+    };
     try {
       await client.chat({ message: text, model: model.id, session_id: this.state.sessionId ?? undefined,
                           project: this.project ?? undefined }, apply, abort.signal);
@@ -98,6 +107,10 @@ export class ChatController {
   async stop(): Promise<void> {
     const sid = this.state.sessionId;
     const client = this.client();
+    if (!sid && client && this.state.busy && this.abort) {
+      this.stopWanted = true;                   // stop it as soon as Xyro says which chat this is
+      return;
+    }
     if (sid && client && this.state.busy) {
       try {
         await client.stop(sid);                 // Xyro ends the reply; the stream then finishes by itself

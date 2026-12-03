@@ -133,3 +133,12 @@ test("a stream can be cancelled", async () => {
     assert.equal(evs[0].type, "session");
   } finally { server.closeAllConnections?.(); server.close(); }
 });
+
+test("the key is never sent to another computer", async () => {
+  const { isLocalUrl } = await import("../out/client.js");
+  for (const ok of ["http://127.0.0.1:8800", "http://localhost:8800/", "http://[::1]:8800"]) assert.equal(isLocalUrl(ok), true, ok);
+  for (const bad of ["http://evil.example", "https://127.0.0.1.evil.example", "http://192.168.1.5:8800", "file:///c:/x", "not a url"])
+    assert.equal(isLocalUrl(bad), false, bad);
+  const c = new XyroClient("http://evil.example", KEY);
+  await assert.rejects(() => c.models(), (e) => /this PC/.test(e.message) && !e.message.includes(KEY));
+});

@@ -27,6 +27,17 @@ export class XyroError extends Error {
 
 const enc = encodeURIComponent;
 
+/** Xyro only runs on this PC: the API key is never sent anywhere else, whatever the settings say. */
+export function isLocalUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return (u.protocol === "http:" || u.protocol === "https:") &&
+      ["127.0.0.1", "localhost", "[::1]", "::1"].includes(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 export class XyroClient {
   readonly base: string;
 
@@ -35,6 +46,9 @@ export class XyroClient {
   }
 
   private async request(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}) {
+    if (!isLocalUrl(this.base)) {
+      throw new XyroError(`Xyro's address must be on this PC (127.0.0.1 or localhost), not ${this.base}. Check the "xyro.siteUrl" setting.`);
+    }
     let res: Response;
     try {
       res = await fetch(this.base + path, {

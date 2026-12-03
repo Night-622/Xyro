@@ -40,3 +40,16 @@ test("isInside", () => {
   assert.ok(!isInside(project, project));
   if (process.platform === "win32") assert.ok(isInside(path.join(project.toUpperCase(), "a"), project));
 });
+
+test("names that start with two dots are still inside", () => {
+  assert.equal(isInside(path.join(project, "..hidden.lua"), project), true);
+  assert.equal(isInside(path.join(project, "..", "outside.lua"), project), false);
+});
+
+test("~ and %VARS% are expanded like the server does", () => {
+  process.env.XYRO_TEST_DIR = project;
+  assert.equal(diffTarget("write_file", { path: "%XYRO_TEST_DIR%" + path.sep + "a.lua" }, project), path.join(project, "a.lua"));
+  const home = os.homedir();
+  const inHome = path.join(home, "xyro-test-project");
+  assert.equal(diffTarget("write_file", { path: "~/xyro-test-project/b.lua" }, inHome), path.join(inHome, "b.lua"));
+});

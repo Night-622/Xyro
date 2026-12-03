@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
 import uuid
@@ -78,9 +79,22 @@ class Runner:
         self.approval_timeout = 600.0                  # seconds an API chat waits for the owner
 
     # --- chats on disk -------------------------------------------------------
+    def _other_case(self, sid: str) -> bool:
+        """Windows file names ignore case: a chat id spelled with other capitals must not load a second
+        copy of the same chat (it would slip past the running-chat check and both would save)."""
+        if any(k.lower() == sid.lower() and k != sid for k in self.sessions):
+            return True
+        if sid not in self.sessions and (self.chats / f"{sid}.json").exists():
+            want = f"{sid}.json".lower()
+            real = next((e.name for e in os.scandir(self.chats) if e.name.lower() == want), None)
+            return real is not None and real != f"{sid}.json"
+        return False
+
     def session(self, sid: str) -> dict:
         if not SID_RE.match(sid or ""):
             raise ValueError("chat ids may only use letters, digits, - and _")
+        if self._other_case(sid):
+            raise ValueError("no such chat (chat ids are case-sensitive)")
         if sid not in self.sessions:
             f = self.chats / f"{sid}.json"
             if f.exists():
@@ -242,7 +256,7 @@ class Runner:
                     self.stop_events.pop(sid, None)
                 changed = self.checkpoints.changed(sid, turn)
                 if changed:
-                    reply["checkpoint"] = {"turn": turn, "files": changed}
+                    reply["checkpoint"] = {"turn": turn, "files": changed, "ended": time.time()}
                     await queue.put({"type": "checkpoint", "turn": turn, "files": changed})
                 s["ui"].append(reply)
                 self.save(s)
@@ -253,15 +267,17 @@ class Runner:
 
     def known(self, sid: str) -> bool:
         """A chat that exists (in memory or saved), without creating one."""
-        return bool(SID_RE.match(sid or "")) and (sid in self.sessions or (self.chats / f"{sid}.json").is_file())
+        return (bool(SID_RE.match(sid or "")) and not self._other_case(sid)
+                and (sid in self.sessions or (self.chats / f"{sid}.json").is_file()))
 
     def undo(self, sid: str, turn: int) -> list[str]:
         """Put back the files one turn changed (only those recorded when it ended) and tell the model.
         The caller checks the chat isn't running."""
         s = self.session(sid)
-        recorded = next((r["checkpoint"]["files"] for r in s.get("ui", [])
-                         if r.get("checkpoint", {}).get("turn") == turn), [])
-        restored = self.checkpoints.restore(sid, turn, only=recorded)
+        record = next((r["checkpoint"] for r in s.get("ui", []) if r.get("checkpoint", {}).get("turn") == turn), {})
+        if record.get("undone"):              # once only: a second undo would overwrite later edits
+            return []
+        restored = self.checkpoints.restore(sid, turn, only=record.get("files", []), ended=record.get("ended"))
         if not restored:
             return []
         for r in s.get("ui", []):

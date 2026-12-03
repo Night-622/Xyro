@@ -140,3 +140,64 @@ def test_original_of_a_binary_file_is_refused(tmp_path):
     runner.checkpoints.save(sid, 1, img)
     r = client.get(f"/v1/xyro/original/{sid}/1", headers=auth(plain), params={"path": str(img)})
     assert r.status_code == 415
+
+
+# --- review fixes -----------------------------------------------------------------------------------
+def test_a_chat_id_in_other_letters_case_is_not_a_second_chat(tmp_path):
+    """Windows file names ignore case: "U1" must not load a second copy of chat "u1" and slip past
+    the running-chat check."""
+    client, keys, runner, *_ = make_app(tmp_path)
+    _, plain = keys.create("app")
+    sid, target = _chat_with_a_change(client, plain, runner, tmp_path)
+    runner.save(runner.sessions[sid])
+    runner.active[sid] = "xyro"
+    r = client.post(f"/v1/xyro/undo/{sid.upper()}/1", headers=auth(plain))
+    assert r.status_code in (404, 409) and target.read_text(encoding="utf-8") == "new"
+    assert sid.upper() not in runner.sessions
+
+
+def test_original_refuses_network_paths(tmp_path):
+    client, keys, runner, *_ = make_app(tmp_path)
+    _, plain = keys.create("app")
+    sid, target = _chat_with_a_change(client, plain, runner, tmp_path)
+    for p in (r"\attacker\share\x", "//attacker/share/x"):
+        r = client.get(f"/v1/xyro/original/{sid}/1", params={"path": p}, headers=auth(plain))
+        assert r.status_code in (400, 404)
+
+
+def test_original_of_a_file_inside_a_new_folder_says_it_did_not_exist(tmp_path):
+    client, keys, runner, *_ = make_app(tmp_path)
+    _, plain = keys.create("app")
+    sid, _ = _chat_with_a_change(client, plain, runner, tmp_path)
+    inner = tmp_path / "proj" / "newdir" / "deep" / "b.lua"
+    runner.checkpoints.save(sid, 1, inner)                  # records only the topmost new folder
+    r = client.get(f"/v1/xyro/original/{sid}/1", params={"path": str(inner)}, headers=auth(plain))
+    assert r.status_code == 200 and r.json()["existed"] is False
+
+
+def test_undo_twice_does_nothing_the_second_time(tmp_path):
+    client, keys, runner, *_ = make_app(tmp_path)
+    _, plain = keys.create("app")
+    sid, target = _chat_with_a_change(client, plain, runner, tmp_path)
+    assert client.post(f"/v1/xyro/undo/{sid}/1", headers=auth(plain)).json()["restored"]
+    target.write_text("edited after the undo", encoding="utf-8")
+    r = client.post(f"/v1/xyro/undo/{sid}/1", headers=auth(plain))
+    assert r.json()["restored"] == [] and target.read_text(encoding="utf-8") == "edited after the undo"
+
+
+def test_undo_keeps_a_new_folder_the_owner_added_files_to_later(tmp_path):
+    import os, time as _t
+    client, keys, runner, *_ = make_app(tmp_path)
+    _, plain = keys.create("app")
+    sid, _ = _chat_with_a_change(client, plain, runner, tmp_path)
+    folder = tmp_path / "proj" / "made-by-xyro"
+    runner.checkpoints.save(sid, 1, folder / "x.lua")       # the reply creates the folder...
+    folder.mkdir()
+    (folder / "x.lua").write_text("from xyro", encoding="utf-8")
+    s = runner.sessions[sid]
+    s["ui"][-1]["checkpoint"]["files"].append(str(folder.resolve()))
+    s["ui"][-1]["checkpoint"]["ended"] = _t.time() - 600   # ...and the reply ended 10 minutes ago
+    mine = folder / "mine.lua"                              # the owner added a file since
+    mine.write_text("owner's work", encoding="utf-8")
+    client.post(f"/v1/xyro/undo/{sid}/1", headers=auth(plain))
+    assert mine.read_text(encoding="utf-8") == "owner's work"

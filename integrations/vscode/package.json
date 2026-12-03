@@ -90,6 +90,7 @@
         "xyro.siteUrl": {
           "type": "string",
           "default": "http://127.0.0.1:8800",
+          "scope": "machine",
           "description": "Where Xyro runs. Leave this as it is unless you moved Xyro to another address."
         }
       }

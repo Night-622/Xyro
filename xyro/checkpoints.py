@@ -26,6 +26,13 @@ def _over(p: Path, limit: int) -> bool:
     return False
 
 
+def _changed_after(folder: Path, ended: float | None) -> bool:
+    """Anything in `folder` changed after `ended` (with no time recorded: assume yes, keep it)."""
+    if ended is None:
+        return True
+    return any(f.stat().st_mtime > ended + 2 for f in folder.rglob("*"))
+
+
 class Checkpoints:
     def __init__(self, root: Path):
         self.root = root
@@ -81,9 +88,17 @@ class Checkpoints:
     def original(self, sid: str, turn: int, path: str | Path) -> tuple[str, Path | None] | None:
         """How one file was before the turn: ("absent", None), ("file", backup path), or None if this turn
         saved nothing for it (or only noted it: too big, a folder)."""
-        want = os.path.normcase(str(Path(path).resolve()))
+        path = str(path)
+        if path.startswith(("\\\\", "//")):     # a network path: never let a caller make us contact a host
+            return None
+        want = os.path.normcase(os.path.abspath(path))
         for e in self._manifest(sid, turn):
-            if os.path.normcase(e["path"]) != want or not str(e.get("backup", "")).isdigit():
+            if not str(e.get("backup", "")).isdigit():
+                continue
+            have = os.path.normcase(e["path"])
+            if e["kind"] == "absent" and want.startswith(have.rstrip("\\/") + os.sep):
+                return "absent", None          # inside a folder the turn created
+            if have != want:
                 continue
             if e["kind"] == "absent":
                 return "absent", None
@@ -92,9 +107,11 @@ class Checkpoints:
             return None
         return None
 
-    def restore(self, sid: str, turn: int, only: list[str] | None = None) -> list[str]:
+    def restore(self, sid: str, turn: int, only: list[str] | None = None, ended: float | None = None) -> list[str]:
         """Put saved paths back, newest change first. `only`: the paths recorded when the turn ended;
-        anything else in the manifest is ignored (the manifest is a file, so don't trust it alone)."""
+        anything else in the manifest is ignored (the manifest is a file, so don't trust it alone).
+        `ended`: when the turn ended; a folder the turn created is kept if anything in it changed later
+        (that's the owner's work, and undo must never become a delete)."""
         d, done = self._dir(sid, turn), []
         allowed = None if only is None else {os.path.normcase(str(Path(x).resolve())) for x in only}
         for e in reversed(self._manifest(sid, turn)):
@@ -104,6 +121,8 @@ class Checkpoints:
             if allowed is not None and os.path.normcase(str(p.resolve())) not in allowed:
                 continue
             if p.is_dir():
+                if e["kind"] == "absent" and _changed_after(p, ended):
+                    continue
                 shutil.rmtree(p)
             elif p.exists():
                 p.unlink()
