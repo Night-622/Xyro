@@ -1,0 +1,109 @@
+{
+  "name": "xyro-vscode",
+  "displayName": "Xyro",
+  "description": "Chat with Xyro, your local AI, inside VS Code: it works on your open folder, asks before risky steps, and lets you check and undo its changes.",
+  "version": "0.1.0",
+  "publisher": "xyro-local",
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Chat"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "xyro",
+          "title": "Xyro",
+          "icon": "media/xyro.svg"
+        }
+      ]
+    },
+    "views": {
+      "xyro": [
+        {
+          "type": "webview",
+          "id": "xyro.chat",
+          "name": "Chat"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "xyro.setApiKey",
+        "title": "Set API key",
+        "category": "Xyro"
+      },
+      {
+        "command": "xyro.askAboutSelection",
+        "title": "Ask Xyro",
+        "category": "Xyro"
+      },
+      {
+        "command": "xyro.newChat",
+        "title": "New chat",
+        "category": "Xyro",
+        "icon": "$(add)"
+      },
+      {
+        "command": "xyro.stop",
+        "title": "Stop",
+        "category": "Xyro",
+        "icon": "$(debug-stop)"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "xyro.askAboutSelection",
+          "group": "navigation@90"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "xyro.newChat",
+          "when": "view == xyro.chat",
+          "group": "navigation@1"
+        },
+        {
+          "command": "xyro.stop",
+          "when": "view == xyro.chat && xyro.busy",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "xyro.stop",
+          "when": "xyro.busy"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Xyro",
+      "properties": {
+        "xyro.siteUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8800",
+          "description": "Where Xyro runs. Leave this as it is unless you moved Xyro to another address."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p . && tsc -p tsconfig.webview.json",
+    "test": "npm run build && node --test \"test/*.test.mjs\"",
+    "package": "npm run build && vsce package --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/node": "~22.20.0",
+    "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "typescript": "~5.9.3"
+  }
+}

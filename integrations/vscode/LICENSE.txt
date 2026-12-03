@@ -1,0 +1,3 @@
+Xyro for VS Code
+
+Private software for use on your own PC together with Xyro. All rights reserved.
