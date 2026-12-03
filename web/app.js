@@ -381,6 +381,7 @@ async function runSlash(cmd) {
     case "skills": note("**Skills**\n" + (state.skills.map((k) => `- \`/${k.name}\` — ${k.description}`).join("\n") || "(none)")); return null;
     case "agents": showAgents(); return null;
     case "help": note(SLASH_HELP); return null;
+    case "design": location.href = "/design"; return null;
     case "skill": return `Use the ${cmd.arg} skill. ${cmd.rest}`.trim();
     default: note(`Unknown command \`/${cmd.arg}\`. Type \`/help\` for the list.`); return null;
   }

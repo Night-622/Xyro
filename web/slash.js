@@ -14,6 +14,7 @@ export const SLASH_HELP = [
   "- `/undo` — undo the file changes from the last reply that made any",
   "- `/skills` — list skills; `/<skill-name> <message>` — use a skill",
   "- `/agents` — list the agent types Xyro can hand side tasks to",
+  "- `/design` — open Xyro Design: describe a screen, page or graphic and Xyro designs it on a canvas",
   "- `/help` — this list",
 ].join("\n");
 
@@ -32,6 +33,7 @@ export function parseSlash(text, skillNames = []) {
     return EFFORTS.includes(level) ? { action: "effort", arg: level, rest: "" } : { action: "unknown", arg: "effort", rest };
   }
   if (key === "project") return { action: "project", arg: rest, rest: "" };
+  if (key === "design") return { action: "design", arg: "", rest };
   if (skillNames.includes(name)) return { action: "skill", arg: name, rest };
   return { action: "unknown", arg: name, rest };
 }

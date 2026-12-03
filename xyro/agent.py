@@ -58,12 +58,14 @@ class Agent:
             sub_model = self._subagent_model(agent_def, model_id, ctx)
             sub = {"id": f"{session.get('id', 'chat')}-helper", "messages": [{"role": "user", "content": task}],
                    "context": session.get("context"), "project": session.get("project"), "todos": [],
-                   "agent": agent_def}
+                   "agent": agent_def,
+                   "design_project": session.get("design_project")}   # a designer subagent can save frames
             sub_ctx = ToolContext(cfg=ctx.cfg, session=sub, approve=ctx.approve, emit=ctx.emit,
                                   models=ctx.models, model_id=sub_model, checkpoint=ctx.checkpoint,
                                   stop_event=ctx.stop_event)
             spec = self.cfg.models[sub_model]
-            read_only = all(t.read_only for t in self._agent_tools(agent_def, spec.media))
+            read_only = all(t.read_only for t in self._agent_tools(agent_def, spec.media,
+                                                                    design_chat=bool(sub["design_project"])))
             await ctx.emit({"type": "helper", "event": {"type": "start", "agent": agent_def["name"], "task": task,
                                                         "read_only": read_only, "model": spec.display}})
             try:
@@ -79,9 +81,10 @@ class Agent:
         return run_helper
 
     @staticmethod
-    def _agent_tools(agent_def: dict | None, media: bool, plan_mode: bool = False, helper: bool = True):
+    def _agent_tools(agent_def: dict | None, media: bool, plan_mode: bool = False, helper: bool = True,
+                     design_chat: bool = False):
         """The tools a run may use: a subagent gets only its type's list (never agent, ask_user...)."""
-        tools = tools_for(media, plan_mode, helper=helper)
+        tools = tools_for(media, plan_mode, helper=helper, design_chat=design_chat)
         allowed = (agent_def or {}).get("tools")
         if allowed is not None:
             tools = [t for t in tools if t.name in allowed]
@@ -141,7 +144,8 @@ class Agent:
                 await compact(self.models.base_url, session, limit)
                 yield {"type": "status", "text": ""}
             plan_mode = bool(session.get("plan_mode"))
-            tools = self._agent_tools(session.get("agent"), spec.media, plan_mode, helper)
+            tools = self._agent_tools(session.get("agent"), spec.media, plan_mode, helper,
+                                      design_chat=bool(session.get("design_project")))
             schemas = [t.schema() for t in tools]
             key = cache_key(model_id, system_prompt(self.cfg, model_id, session), schemas)
             if await self.models.restore_prompt(key):

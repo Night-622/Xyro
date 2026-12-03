@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .config import Config
 from .agents import list_agents
+from .design import design_instructions
 from .tools.system import list_skills
 
 
@@ -91,7 +92,10 @@ def system_prompt(cfg: Config, model_id: str, session: dict) -> str:
 
 def build_messages(cfg: Config, model_id: str, session: dict) -> list[dict]:
     """System instructions, then the chat, with the chat's context note on its first user message."""
-    msgs = [{"role": "system", "content": system_prompt(cfg, model_id, session)}]
+    system = system_prompt(cfg, model_id, session)
+    if session.get("design_project"):          # a chat on the Design page: the design skill is always on
+        system += design_instructions()
+    msgs = [{"role": "system", "content": system}]
     history = session["messages"]
     ctx = session.get("context")
     first = next((i for i, m in enumerate(history) if m.get("role") == "user"), None)

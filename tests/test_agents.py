@@ -383,3 +383,12 @@ def test_api_agents_needs_the_token_and_lists_agents(dirs):
                     "source": "xyro"},
                    {"name": "critic", "description": "Reviews things", "model": "inherit", "tools": None,
                     "source": "claude"}]
+
+
+def test_designer_subagent_gets_design_frame_only_in_a_design_chat():
+    from xyro.agent import Agent
+    from xyro.agents import get_agent
+    designer = get_agent("designer")
+    names = lambda d: {t.name for t in Agent._agent_tools(designer, True, design_chat=d)}
+    assert "design_frame" in names(True)
+    assert "design_frame" not in names(False)

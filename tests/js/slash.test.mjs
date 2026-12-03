@@ -38,3 +38,8 @@ test("unknown commands", () => {
 test("help text lists every command", () => {
   for (const c of ["/nano", "/pro", "/plan", "/effort", "/compact", "/clear", "/project", "/undo", "/skills", "/agents", "/help"]) assert.ok(SLASH_HELP.includes(c));
 });
+test("design opens the Design page", () => {
+  assert.deepEqual(p("/design"), { action: "design", arg: "", rest: "" });
+  assert.deepEqual(p("/Design"), { action: "design", arg: "", rest: "" });
+  assert.ok(SLASH_HELP.includes("/design"));
+});

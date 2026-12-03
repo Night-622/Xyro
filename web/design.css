@@ -1,0 +1,93 @@
+/* Xyro Design page. Builds on style.css (theme variables, sidebar, buttons, top bar, composer). */
+.d-new { display: flex; gap: 6px; }
+.d-new input, .d-notes textarea {
+  flex: 1; min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 13px;
+}
+.d-new input:focus, .d-notes textarea:focus { outline: none; border-color: var(--accent); }
+.d-new button { padding: 6px 10px; }
+#projects { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+#projects small { font-size: 11px; }
+.d-notes { display: flex; flex-direction: column; gap: 4px; }
+.d-notes textarea { resize: vertical; min-height: 70px; }
+
+.d-title { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.d-title strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-zoom { display: flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 1px; }
+.d-zoom button { padding: 4px 9px; }
+#zoom-level { display: inline-block; min-width: 42px; font-size: 12.5px; color: var(--dim); }
+
+#frame-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 6px 18px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  font-size: 13.5px;
+}
+.d-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.d-actions button { padding: 4px 10px; font-size: 13px; }
+.d-danger:hover { border-color: var(--bad); color: var(--bad); }
+
+/* the canvas */
+#canvas {
+  flex: 1; min-height: 0; position: relative; overflow: hidden; outline: none; cursor: grab;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, #232733 1px, transparent 1.2px);
+  background-size: 22px 22px;
+}
+body.panning #canvas { cursor: grabbing; }
+body.panning iframe { pointer-events: none; }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; --z: 1; }
+.frame { position: absolute; }
+.frame.selected { z-index: 1; }
+.f-head {
+  position: absolute; left: 0; bottom: 100%; display: flex; gap: .6em; align-items: baseline; white-space: nowrap;
+  padding-bottom: calc(6px / var(--z)); font-size: calc(13px / var(--z)); color: var(--dim); cursor: move; user-select: none;
+}
+.f-name { color: var(--text); font-weight: 600; }
+.f-body {
+  position: relative; background: #fff; border-radius: 4px; overflow: hidden;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .45); outline: calc(1px / var(--z)) solid var(--line);
+}
+.f-body iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.shield { position: absolute; inset: 0; cursor: pointer; }
+.frame:hover .f-body { outline-color: var(--accent2); }
+.frame.selected .f-body { outline: calc(3px / var(--z)) solid var(--accent); }
+.frame.selected .f-name { color: var(--accent2); }
+.frame.selected .shield { display: none; }          /* selected: scroll and click inside the design */
+.frame.flash .f-body { animation: d-flash 1.2s ease; }
+@keyframes d-flash { 0% { box-shadow: 0 0 0 calc(12px / var(--z)) color-mix(in srgb, var(--accent) 70%, transparent); } 100% { box-shadow: 0 10px 40px rgba(0, 0, 0, .45); } }
+
+.d-empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 20px; pointer-events: none; }
+.d-empty h1 { font-size: 28px; margin: 0 0 6px; }
+.d-empty p { color: var(--dim); max-width: 520px; margin: 0 auto; line-height: 1.5; }
+
+/* instruction box, Xyro's reply, approvals */
+body.design #composer { padding: 8px 18px 14px; border-top: 1px solid var(--line); background: var(--panel); }
+body.design #composer > * { max-width: 1100px; }
+body.design #input { max-height: 160px; }
+.d-opts { display: flex; flex-direction: column; gap: 4px; align-self: center; }
+.d-opts select { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; }
+#reply {
+  max-height: 150px; overflow-y: auto; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px;
+}
+#reply .you { color: var(--dim); }
+#reply .you::before { content: "You: "; font-weight: 600; }
+#reply .xyro:not(:empty)::before { content: "Xyro: "; font-weight: 600; color: var(--accent2); }
+#reply .bad { color: var(--bad); }
+#progress { min-height: 18px; }
+#target { font-size: 13px; color: var(--accent2); margin-bottom: 4px; }
+#target button { padding: 0 6px; }
+#cards { max-width: 1100px; width: calc(100% - 36px); margin: 0 auto; }
+#cards:empty { display: none; }
+#cards .approval input { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+
+.d-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 16px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .5); font-size: 14px;
+}
+.d-toast.bad { border-color: var(--bad); color: var(--bad); }
+@media (max-width: 800px) {
+  body.design #sidebar { display: none; }
+  .d-opts { flex-direction: row; }
+}
