@@ -13,5 +13,6 @@ int main(int argc, char ** argv) {
             return 0;
         }
     }
+    xyro_register();          // before llama-server reads -ot, so XYRO_PINNED is a known memory type
     return llama_server(argc, argv);
 }

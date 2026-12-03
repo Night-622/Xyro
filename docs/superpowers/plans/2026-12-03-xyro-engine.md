@@ -44,13 +44,11 @@
 
 - [ ] Tests first: budget respected; hot slices outlive cold ones; pinned-for-eval slices never evicted; stats save/load round trip. FAIL → implement → PASS. Commit.
 
-### Task 3: On-demand region (fault handler + direct I/O)
+### Task 3: (dropped) On-demand region
 
-**Files:** `engine/xyro/xyro_region.h/.cpp`; tests `engine/xyro/tests/test_region.cpp`.
-
-**Interfaces:** `class StreamRegion { StreamRegion(size_t bytes); void add_slice(Slice); void * base(); size_t resident_bytes(); void evict(slice_id); }`; one process-wide vectored handler routes faults to the region owning the address.
-
-- [ ] Tests first (temp file with a known byte pattern): touching any byte loads the whole slice with the right content; concurrent touches from 8 threads load once (Review Focus 2); eviction decommits and a later touch reloads; an address outside all slices is not handled (Focus 1, checked in a child process); short read is reported (Focus 5). FAIL → implement → PASS. Commit.
+Built test-first, then dropped: the eight-thread test showed that commit-then-fill lets another thread
+read zeros without faulting. Experts stay in the OS file mapping instead (design: "Rejected during the
+build"). Task 6 adds pinning and prefetch on top.
 
 ### Task 4: Xyro device, XYRO_PINNED and XYRO_STREAM memory types
 
@@ -63,9 +61,9 @@
 
 - [ ] Ultra via `xyro-server` with dense on GPU as `--fit` chooses and the rest of the dense weights in `XYRO_PINNED`, experts in the normal file cache. Measure load, prompt, writing (90 s window as before). Record in `docs/benchmarks.md`. Commit.
 
-### Task 6: Streamed experts with cache, prefetch and stats
+### Task 6: Pinned hot experts, prefetch and stats
 
-- [ ] Experts in `XYRO_STREAM` with a budget from free RAM; prefetch of the previous word's experts for the next layer; stats saved on exit and pre-loaded at start. Parity on Mini; then measure Max and Ultra against Task 5 and the current settings. Keep whichever is faster per model. Commit.
+- [ ] Hot experts pinned (VirtualLock on their mapped pages) within a budget from free RAM, using `CachePolicy`; prefetch of the previous word's experts for the next layer; stats saved on exit and pinned at start. Parity on Mini; then measure Max and Ultra against Task 5 and the current settings. Keep whichever is faster per model. Commit.
 
 ### Task 7: Planner and site integration
 

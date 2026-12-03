@@ -41,9 +41,8 @@ llama.cpp can't fix this with options: its file cache is all-or-nothing (`mlock`
    memory types can be chosen with `-ot`, exactly like `CPU`:
    - `XYRO_PINNED`: private RAM, locked with VirtualLock, filled once at load. For dense weights that
      don't fit on the GPU.
-   - `XYRO_STREAM`: a reserved (not committed) address range per expert tensor. Expert slices are
-     read on first touch with direct, unbuffered I/O, kept in an LRU+frequency cache with a RAM
-     budget, and prefetched. For experts.
+   - for experts, Xyro pins and prefetches inside the normal file mapping (see "Rejected during the
+     build" below for why it does not load them itself).
    llama.cpp already supports this: overrides to a non-CPU memory type are used as given, the loader
    hands non-default buffers a pointer into the file mapping without reading it, and devices typed as
    accelerators are never used for GPU offload.
@@ -57,11 +56,17 @@ llama.cpp can't fix this with options: its file cache is all-or-nothing (`mlock`
   - `xyro_main.cpp`: `xyro-server.exe` = llama-server's own sources built with `main` renamed, plus our
     registration and flags (`--xyro-pinned-gb`, `--xyro-cache-gb`, `--xyro-stats PATH`) read before
     handing the rest of the command line to llama-server.
-- **On-demand loading:** a vectored exception handler catches the first touch of an expert slice,
-  commits and reads that whole slice (one expert matrix, about 4 MB for Ultra), and resumes. Any thread
-  can trigger it (CPU compute threads, or the CUDA driver copying weights for large batches).
-- **Prefetch:** when an expert slice of layer L is touched, the experts the previous word used in layer
-  L+1 are queued for reading, which hides most disk time at generation.
+- **Experts stay in the operating system's file mapping** (changed during the build, see below). Windows
+  fills each page atomically on first touch, so a thread can never see a half-loaded expert. Xyro's
+  control on top: **pin** the most-used experts in RAM (VirtualLock on their mapped pages, within a
+  budget from free RAM), **prefetch** the experts the previous word used in the next layer
+  (PrefetchVirtualMemory), and save usage stats so a restart pins the right ones at once.
+- **Rejected during the build: loading experts ourselves on first touch.** A fault handler that
+  commits memory and then fills it leaves a window in which another compute thread can read zeros
+  without faulting (the unit test with eight threads caught it). Windows offers no way to publish a
+  filled private page atomically, and the alternatives (pagefile sections, placeholders) need 64 KB
+  alignment that expert tensors don't have or can't release memory. Wrong expert data is an
+  anti-goal, so this approach was dropped.
 - **The planner** (`xyro/models.py`): for models with `engine = "xyro"`, start `xyro-server` with
   `-ot` rules from measured sizes: dense to GPU (as `--fit` decides) or `XYRO_PINNED`, experts to
   `XYRO_STREAM`, the cache budget from free RAM.
@@ -69,7 +74,7 @@ llama.cpp can't fix this with options: its file cache is all-or-nothing (`mlock`
   1. Spike: the device registers, `-ot attn=XYRO_PINNED` runs Mini correctly.
   2. Pinned dense: Ultra with dense in `XYRO_PINNED` and experts left in the file cache. This alone
      should remove most of the 9 s per word.
-  3. Expert streaming cache with direct I/O, prefetch and stats, on Mini, then Max and Ultra.
+  3. Expert pinning and prefetch with stats, on Mini, then Max and Ultra.
   4. Planner and site integration, benchmarks, docs.
 
 ## Risks

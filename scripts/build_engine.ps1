@@ -13,5 +13,5 @@ if ($Configure -or -not (Test-Path (Join-Path $build "CMakeCache.txt"))) {
         -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DGGML_NATIVE=ON -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=ON
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
-cmake --build $build --config Release --target xyro-server xyro-tests -- /m /v:minimal
+cmake --build $build --config Release --target xyro-server xyro-tests xyro-tiers-tests -- /m /v:minimal
 exit $LASTEXITCODE

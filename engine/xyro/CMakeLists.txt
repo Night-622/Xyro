@@ -9,9 +9,10 @@ if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(XYRO_CORE_ONLY ON)
 endif()
 
-# xyro-core: expert cache policy and on-demand regions. No ggml or llama dependency.
-add_library(xyro-core STATIC xyro_version.cpp xyro_cache.cpp xyro_region.cpp)
+# xyro-core: the expert cache policy. No ggml or llama dependency.
+add_library(xyro-core STATIC xyro_version.cpp xyro_cache.cpp)
 target_include_directories(xyro-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(xyro-core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 if (MSVC)
     target_compile_options(xyro-core PRIVATE /W4 /utf-8)
 endif()
@@ -20,15 +21,25 @@ add_executable(xyro-tests tests/test_main.cpp tests/test_cache.cpp)
 target_link_libraries(xyro-tests PRIVATE xyro-core)
 add_test(NAME xyro-tests COMMAND xyro-tests)
 
-add_executable(xyro-region-tests tests/test_main.cpp tests/test_region.cpp)
-target_link_libraries(xyro-region-tests PRIVATE xyro-core)
-add_test(NAME xyro-region-tests COMMAND xyro-region-tests)
-
 if (XYRO_CORE_ONLY)
     return()
 endif()
 
+# programs go next to llama.cpp's DLLs
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+# xyro-tiers: the XYRO device and its memory types (needs ggml).
+add_library(xyro-tiers STATIC xyro_tiers.cpp)
+target_include_directories(xyro-tiers PRIVATE ${PROJECT_SOURCE_DIR}/third_party/llama.cpp/ggml/src)
+target_link_libraries(xyro-tiers PUBLIC xyro-core ggml ggml-base)
+if (MSVC)
+    target_compile_options(xyro-tiers PRIVATE /W4 /utf-8)
+endif()
+
+add_executable(xyro-tiers-tests tests/test_main.cpp tests/test_tiers.cpp)
+target_link_libraries(xyro-tiers-tests PRIVATE xyro-tiers)
+add_test(NAME xyro-tiers-tests COMMAND xyro-tiers-tests)
+
 # xyro-server: llama-server with Xyro's memory tiers registered first.
 add_executable(xyro-server xyro_main.cpp)
-target_include_directories(xyro-server PRIVATE ${PROJECT_SOURCE_DIR}/third_party/llama.cpp/ggml/src)
-target_link_libraries(xyro-server PRIVATE llama-server-impl xyro-core ggml llama)
+target_link_libraries(xyro-server PRIVATE llama-server-impl xyro-tiers llama)
