@@ -29,4 +29,3 @@ description: Write or fix Roblox Studio code in Luau (Scripts, LocalScripts, Mod
 - When there are several scripts, offer to save them as files (`.server.lua`, `.client.lua`,
   `.lua` for modules, in a Rojo-style folder) and zip them if the user wants.
 - End with 1-3 lines on how to test it in Studio (Play / Play Here / Run, and what to look for in Output).
-- Prefer task.wait() over wait.
