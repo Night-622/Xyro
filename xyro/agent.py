@@ -13,7 +13,8 @@ from typing import AsyncIterator
 import httpx
 
 from .config import Config
-from .models import ModelManager, cache_key
+from .compact import compact
+from .models import ModelManager, cache_key, effective_ctx
 from .tools import ALL_TOOLS, ToolContext, ToolResult, tools_for
 from .progress import reading_event, speed_event
 from .prompt import build_messages, chat_context, stable_prompt
@@ -39,7 +40,8 @@ class Agent:
     def __init__(self, cfg: Config, models: ModelManager):
         self.cfg, self.models = cfg, models
 
-    async def run(self, session: dict, model_id: str, effort: str, ctx: ToolContext) -> AsyncIterator[dict]:
+    async def run(self, session: dict, model_id: str, effort: str, ctx: ToolContext,
+                  command: str | None = None) -> AsyncIterator[dict]:
         spec = self.cfg.models[model_id]
         loading = asyncio.create_task(self.models.ensure(model_id))
         while not loading.done():
@@ -53,11 +55,23 @@ class Agent:
         sees = bool(spec.vision and spec.vision.is_file())
         session.setdefault("context", chat_context(
             self.cfg, Path(session["project"]) if session.get("project") else None))
+        limit = effective_ctx(spec)
+        if command == "compact":
+            yield {"type": "status", "text": "Shrinking the chat…"}
+            done = await compact(self.models.base_url, session, limit)
+            yield {"type": "text", "text": "Chat shrunk: older messages are now a summary." if done
+                   else "This chat is already short; nothing to shrink."}
+            yield {"type": "status", "text": ""}
+            return
 
         for step in range(MAX_STEPS):
             if session.get("stop"):
                 yield {"type": "status", "text": "Stopped."}
                 return
+            if session.get("ctx_used", 0) > 0.75 * limit:   # the next request might not fit
+                yield {"type": "status", "text": "Shrinking the chat to fit…"}
+                await compact(self.models.base_url, session, limit)
+                yield {"type": "status", "text": ""}
             plan_mode = bool(session.get("plan_mode"))
             tools = tools_for(spec.media, plan_mode)
             schemas = [t.schema() for t in tools]
@@ -71,7 +85,7 @@ class Agent:
                     **EFFORT.get(effort, EFFORT["medium"])}
 
             text, thinking, calls = "", "", {}
-            last_speed = 0.0
+            last_speed, last_t = 0.0, {}
             async with httpx.AsyncClient(timeout=httpx.Timeout(None, connect=10)) as client:
                 async with client.stream("POST", f"{self.models.base_url}/v1/chat/completions", json=body) as r:
                     if r.status_code != 200:
@@ -86,6 +100,7 @@ class Agent:
                         chunk = json.loads(line[6:])
                         if "prompt_progress" in chunk:
                             yield reading_event(chunk["prompt_progress"])
+                        last_t = chunk.get("timings") or last_t
                         sp = speed_event(chunk.get("timings") or {})
                         if sp and time.monotonic() - last_speed >= 1:
                             last_speed = time.monotonic()
@@ -106,6 +121,7 @@ class Agent:
                             c["name"] += fn.get("name") or ""
                             c["args"] += fn.get("arguments") or ""
 
+            session["ctx_used"] = sum(int(last_t.get(k) or 0) for k in ("cache_n", "prompt_n", "predicted_n"))
             msg: dict = {"role": "assistant", "content": text}
             if thinking:
                 msg["reasoning_content"] = thinking

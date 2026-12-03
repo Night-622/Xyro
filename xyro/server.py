@@ -163,6 +163,7 @@ async def chat(request: Request):
     if other:  # don't switch models under a running chat; let the user decide
         return _busy_response(sid, s["title"], other)
     effort = body.get("effort", "medium")
+    command = body.get("command")  # "compact": only shrink the chat
     s["plan_mode"] = bool(body.get("plan_mode", s.get("plan_mode")))
     text = (body.get("message") or "").strip()
     attachments = [a for a in body.get("attachments", []) if Path(a).is_file()]
@@ -184,7 +185,8 @@ async def chat(request: Request):
             notes.append(f"file {a}")
     if notes:
         parts[0]["text"] += "\n\n[Attached: " + "; ".join(notes) + "]"
-    s["messages"].append({"role": "user", "content": parts if len(parts) > 1 else parts[0]["text"]})
+    if command != "compact":
+        s["messages"].append({"role": "user", "content": parts if len(parts) > 1 else parts[0]["text"]})
     s["turn"] = turn = s.get("turn", 0) + 1
     s.setdefault("ui", []).append({"role": "user", "text": text, "files": attachments, "model": model_id})
 
@@ -228,7 +230,7 @@ async def chat(request: Request):
         reply = {"role": "assistant", "model": model_id, "items": []}
         ACTIVE[sid] = model_id
         try:
-            async for ev in AGENT.run(s, model_id, effort, ctx):
+            async for ev in AGENT.run(s, model_id, effort, ctx, command=command):
                 await queue.put(ev)
                 _record(reply, ev)
         except ModelError as e:

@@ -30,6 +30,11 @@ class ModelError(RuntimeError):
     pass
 
 
+def effective_ctx(spec: ModelSpec) -> int:
+    """Context size the server really gets: streamed models are capped to keep the KV cache small."""
+    return min(spec.ctx, 8192) if spec.kind == "moe-streamed" else spec.ctx
+
+
 def cache_key(model_id: str, stable: str, tools: list[dict]) -> str:
     """File name for a model's saved instructions: changes whenever the instructions or tools do."""
     digest = hashlib.sha256((stable + json.dumps(tools, sort_keys=True)).encode("utf-8")).hexdigest()
@@ -75,7 +80,7 @@ class ModelManager:
             str(LLAMA_BIN / "llama-server.exe"),
             "-m", str(model_file),
             "--host", "127.0.0.1", "--port", str(self.cfg.backend_port),
-            "-c", str(min(spec.ctx, 8192) if spec.kind == "moe-streamed" else spec.ctx),
+            "-c", str(effective_ctx(spec)),
             "-fa", "on",
             "--jinja",
             "-t", str(spec.threads),    # default 8 = the P-cores; E-cores can slow generation down
