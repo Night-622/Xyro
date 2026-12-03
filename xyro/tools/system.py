@@ -5,6 +5,8 @@ import asyncio
 import html
 import re
 import subprocess
+import threading
+import uuid
 from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -19,10 +21,68 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Xyro/0.1"}
 
 
 # --- commands ----------------------------------------------------------------
-async def run_command(ctx: ToolContext, command: str, cwd: str = "", timeout_seconds: int = 120) -> ToolResult:
+class Job:
+    """A command running in the background; a thread collects its output."""
+
+    def __init__(self, command: str, workdir: Path):
+        self.command, self.output, self.read_upto = command, [], 0
+        self.proc = subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+            cwd=str(workdir), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
+        self.thread = threading.Thread(target=self._read, daemon=True)
+        self.thread.start()
+
+    def _read(self) -> None:
+        for line in self.proc.stdout:
+            self.output.append(line)
+            if len(self.output) > 20_000:     # keep memory bounded on chatty commands
+                del self.output[:10_000]
+                self.read_upto = max(0, self.read_upto - 10_000)
+
+    def take_new(self) -> str:
+        new = self.output[self.read_upto:]
+        self.read_upto = len(self.output)
+        return "".join(new)
+
+
+JOBS: dict[str, Job] = {}
+
+
+async def command_output(ctx: ToolContext, job_id: str) -> ToolResult:
+    job = JOBS.get(job_id)
+    if job is None:
+        return ToolResult(f"No background job {job_id!r}. Jobs: {', '.join(JOBS) or 'none'}", is_error=True)
+    code = job.proc.poll()
+    if code is not None:
+        job.thread.join(timeout=2)             # collect the last lines
+    out = job.take_new()
+    if len(out) > 30_000:
+        out = "...(cut)...\n" + out[-30_000:]
+    state = "running" if code is None else f"finished (exit {code})"
+    return ToolResult(f"[{job_id}: {state}]\n{out}".strip())
+
+
+async def stop_command(ctx: ToolContext, job_id: str) -> ToolResult:
+    job = JOBS.get(job_id)
+    if job is None:
+        return ToolResult(f"No background job {job_id!r}.", is_error=True)
+    if job.proc.poll() is None:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(job.proc.pid)], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    return ToolResult(f"Stopped job {job_id}.")
+
+
+async def run_command(ctx: ToolContext, command: str, cwd: str = "", timeout_seconds: int = 120,
+                      background: bool = False) -> ToolResult:
     workdir = ctx.resolve(cwd) if cwd else ctx.workspace
-    if not await ctx.approve("Run a command", f"{command}\n\n(in {workdir})", "command"):
+    how = "in the background" if background else ""
+    if not await ctx.approve(f"Run a command {how}".strip(), f"{command}\n\n(in {workdir})", "command"):
         return ToolResult("The user declined to run this command.", is_error=True)
+    if background:
+        job_id = uuid.uuid4().hex[:6]
+        JOBS[job_id] = Job(command, workdir)
+        return ToolResult(f"Started job {job_id}. Check it with command_output, stop it with stop_command.")
 
     def _run() -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -206,7 +266,12 @@ TOOLS = [
     Tool("run_command", "Run a PowerShell command on the user's PC (build, test, git, install, run scripts). "
          "Always asks the user first.",
          params(["command"], command=s("PowerShell command"), cwd=s("working folder (default Xyro Files)"),
-                timeout_seconds=i("default 120")), run_command),
+                timeout_seconds=i("default 120"),
+                background={"type": "boolean", "description": "run in the background (servers, watchers, long "
+                            "builds); returns a job id"}), run_command),
+    Tool("command_output", "Get new output from a background job, and whether it has finished.",
+         params(["job_id"], job_id=s("job id from run_command")), command_output, read_only=True),
+    Tool("stop_command", "Stop a background job.", params(["job_id"], job_id=s("job id")), stop_command),
     Tool("web_fetch", "Download a web page and return its text.",
          params(["url"], url=s("URL"), max_chars=i("default 20000")), web_fetch, read_only=True),
     Tool("web_search", "Search the web (DuckDuckGo). Returns titles, links and snippets.",

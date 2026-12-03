@@ -62,3 +62,49 @@ def test_ask_user_needs_two_to_four_options(tmp_path):
 
 def test_ask_user_allowed_in_plan_mode():
     assert "ask_user" in {t.name for t in tools_for(model_media=True, plan_mode=True)}
+
+
+# --- glob_files and background commands ------------------------------------------
+def test_glob_newest_first(tmp_path):
+    import os
+    import time as _t
+    from xyro.tools import files
+    ctx, _ = make_ctx(tmp_path)
+    (ctx.workspace / "a").mkdir()
+    old, new = ctx.workspace / "a" / "old.lua", ctx.workspace / "new.lua"
+    old.write_text("x"); new.write_text("y"); (ctx.workspace / "skip.txt").write_text("z")
+    os.utime(old, (_t.time() - 100, _t.time() - 100))
+    r = run(files.glob_files(ctx, "**/*.lua"))
+    lines = r.text.splitlines()
+    assert "new.lua" in lines[0] and any("old.lua" in x for x in lines) and "skip.txt" not in r.text
+
+
+def _wait_finished(ctx, job, seconds):
+    import time as _t
+    out, end = "", _t.time() + seconds
+    while _t.time() < end:
+        r = run(system.command_output(ctx, job))
+        out += r.text
+        if "finished" in r.text:
+            return out
+        _t.sleep(0.5)
+    return out
+
+
+def test_background_job_output(tmp_path):
+    import re
+    ctx, asked = make_ctx(tmp_path)
+    r = run(system.run_command(ctx, "Write-Output hello", background=True))
+    job = re.search(r"job (\w+)", r.text).group(1)
+    out = _wait_finished(ctx, job, 30)
+    assert "hello" in out and "finished" in out and asked[0][0] == "command"
+
+
+def test_stop_command_kills(tmp_path):
+    import re
+    import time as _t
+    ctx, _ = make_ctx(tmp_path)
+    job = re.search(r"job (\w+)", run(system.run_command(ctx, "Start-Sleep 60", background=True)).text).group(1)
+    _t.sleep(1)
+    run(system.stop_command(ctx, job))
+    assert "finished" in _wait_finished(ctx, job, 10)

@@ -120,6 +120,22 @@ async def search_files(ctx: ToolContext, pattern: str, path: str = ".", glob: st
     return ToolResult("\n".join(hits) if hits else "No matches.")
 
 
+async def glob_files(ctx: ToolContext, pattern: str, path: str = ".") -> ToolResult:
+    """Find files by name pattern (e.g. **/*.lua), newest first."""
+    root = ctx.resolve(path)
+    if not root.is_dir():
+        return ToolResult(f"No such folder: {root}", is_error=True)
+    found = []
+    for p in root.glob(pattern):
+        if p.is_file() and not any(part in SKIP_DIRS for part in p.relative_to(root).parts):
+            found.append((p.stat().st_mtime, p))
+    found.sort(key=lambda x: x[0], reverse=True)
+    lines = [str(p) for _, p in found[:300]]
+    if len(found) > 300:
+        lines.append(f"... ({len(found) - 300} more; narrow the pattern)")
+    return ToolResult("\n".join(lines) if lines else f"No files match {pattern!r} in {root}.")
+
+
 async def make_folder(ctx: ToolContext, path: str) -> ToolResult:
     p = ctx.resolve(path)
     if not await ctx.allow_write(p, "Create folder"):
@@ -220,6 +236,9 @@ TOOLS = [
     Tool("search_files", "Search file contents with a regular expression.",
          params(["pattern"], pattern=s("regex"), path=s("file or folder"), glob=s("file name filter"),
                 ignore_case=b("ignore case")), search_files, read_only=True),
+    Tool("glob_files", "Find files by name pattern, newest first. Use ** for any folder depth, e.g. **/*.lua.",
+         params(["pattern"], pattern=s("glob pattern"), path=s("folder to search (default Xyro Files)")),
+         glob_files, read_only=True),
     Tool("make_folder", "Create a folder (and parents).", params(["path"], path=s("folder path")), make_folder),
     Tool("move_path", "Move or rename a file or folder.",
          params(["source", "destination"], source=s("from"), destination=s("to")), move_path),
