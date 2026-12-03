@@ -30,11 +30,14 @@ XYRO_SERVER = Path(__file__).resolve().parent.parent / "engine" / "build" / "xyr
 
 async def bench(model_id: str, placement: str | None, ubatch: int | None, threads: int | None, port: int,
                 exe: str = "llama", extra: list[str] | None = None, max_tokens: int = 220,
-                file: str | None = None, mtp: bool | None = None) -> str:
+                file: str | None = None, mtp: bool | None = None, short: bool = False,
+                temperature: float = 0.6) -> str:
     cfg = config.load()
     spec = cfg.models[model_id]
     over = {k: v for k, v in (("placement", placement), ("ubatch", ubatch), ("threads", threads),
                               ("file", Path(file) if file else None), ("mtp", mtp)) if v is not None}
+    if exe == "plain":                   # plain llama-server, none of Xyro's engine settings
+        over.update(engine="llama", engine_args=[])
     spec = cfg.models[model_id] = dataclasses.replace(spec, **over)
     cfg.backend_port = port
     mgr = ModelManager(cfg)
@@ -51,16 +54,19 @@ async def bench(model_id: str, placement: str | None, ubatch: int | None, thread
     await mgr.ensure(model_id)
     load_s = time.monotonic() - t0
     try:
+        system = "You are a helpful assistant." if short else stable_prompt(cfg, model_id, False)
         body = {
-            "messages": [{"role": "system", "content": stable_prompt(cfg, model_id, False)},
+            "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": "Write about 150 words about Roblox."}],
-            "tools": [t.schema() for t in tools_for(spec.media, False)],
-            "reasoning_effort": "none", "cache_prompt": False, "max_tokens": max_tokens, "temperature": 0.6,
+            **({} if short else {"tools": [t.schema() for t in tools_for(spec.media, False)]}),
+            "reasoning_effort": "none", "cache_prompt": False, "max_tokens": max_tokens, "temperature": temperature, "seed": 1,
         }
         async with httpx.AsyncClient(timeout=httpx.Timeout(None, connect=10)) as client:
             r = await client.post(f"{mgr.base_url}/v1/chat/completions", json=body)
         r.raise_for_status()
         t = r.json()["timings"]
+        if short:                        # show the answer too, to judge quality alongside speed
+            print((r.json()["choices"][0]["message"].get("content") or "").strip()[:700], flush=True)
     finally:
         await mgr.shutdown()
     label = spec.display + (" (Xyro engine)" if exe == "xyro" else "") + (" MTP" if spec.mtp else "")
@@ -76,15 +82,19 @@ def main() -> None:
     p.add_argument("--ubatch", type=int)
     p.add_argument("--threads", type=int)
     p.add_argument("--port", type=int, default=8802)
-    p.add_argument("--exe", choices=["llama", "xyro"], default="llama")
+    p.add_argument("--exe", choices=["llama", "xyro", "plain"], default="llama",
+                   help="llama: as configured; xyro: force xyro-server; plain: llama-server without engine settings")
     p.add_argument("--extra", default="", help="extra server arguments, e.g. \"-ngl 0 -ot exps=CPU\"")
     p.add_argument("--max-tokens", type=int, default=220)
     p.add_argument("--file", help="another model file for the same model")
     p.add_argument("--mtp", choices=["on", "off"])
+    p.add_argument("--temp", type=float, default=0.6, help="0 = always the same answer (for comparisons)")
+    p.add_argument("--short", action="store_true",
+                   help="a one-line prompt and no tools: measures writing speed without minutes of prompt reading")
     a = p.parse_args()
     print(asyncio.run(bench(a.model, a.placement, a.ubatch, a.threads, a.port, a.exe,
                             a.extra.split() if a.extra else None, a.max_tokens, a.file,
-                            None if a.mtp is None else a.mtp == "on")), flush=True)
+                            None if a.mtp is None else a.mtp == "on", a.short, a.temp)), flush=True)
 
 
 if __name__ == "__main__":

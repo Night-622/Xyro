@@ -29,14 +29,14 @@ endif()
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # xyro-tiers: the XYRO device and its memory types (needs ggml).
-add_library(xyro-tiers STATIC xyro_tiers.cpp)
+add_library(xyro-tiers STATIC xyro_tiers.cpp xyro_prefetch.cpp)
 target_include_directories(xyro-tiers PRIVATE ${PROJECT_SOURCE_DIR}/third_party/llama.cpp/ggml/src)
 target_link_libraries(xyro-tiers PUBLIC xyro-core ggml ggml-base)
 if (MSVC)
     target_compile_options(xyro-tiers PRIVATE /W4 /utf-8)
 endif()
 
-add_executable(xyro-tiers-tests tests/test_main.cpp tests/test_tiers.cpp)
+add_executable(xyro-tiers-tests tests/test_main.cpp tests/test_tiers.cpp tests/test_prefetch.cpp)
 target_link_libraries(xyro-tiers-tests PRIVATE xyro-tiers)
 add_test(NAME xyro-tiers-tests COMMAND xyro-tiers-tests)
 
