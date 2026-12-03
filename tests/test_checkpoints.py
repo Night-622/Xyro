@@ -77,3 +77,18 @@ def test_restore_removes_folders_the_change_created(tmp_path):
     f.write_text("x")
     cp.restore("s", 1)
     assert not (tmp_path / "made").exists() and tmp_path.exists()
+
+
+def test_restore_only_touches_recorded_paths(tmp_path):
+    import json
+    cp, f, victim = Checkpoints(tmp_path / "cp"), tmp_path / "a.txt", tmp_path / "Documents"
+    victim.mkdir()
+    (victim / "precious.txt").write_text("keep me")
+    f.write_text("before")
+    cp.save("s", 1, f)
+    f.write_text("after")
+    m = tmp_path / "cp" / "s" / "1" / "manifest.json"          # a tampered manifest
+    entries = json.loads(m.read_text()) + [{"path": str(victim), "kind": "absent", "backup": "9"}]
+    m.write_text(json.dumps(entries))
+    cp.restore("s", 1, only=[str(f)])
+    assert (victim / "precious.txt").read_text() == "keep me" and f.read_text() == "before"

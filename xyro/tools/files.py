@@ -8,7 +8,7 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from .base import Tool, ToolContext, ToolResult, b, i, params, s
+from .base import Refused, Tool, ToolContext, ToolResult, b, i, params, s
 
 MAX_READ = 200_000          # characters returned by read_file
 TEXT_EXTS = None            # anything that decodes as UTF-8 is treated as text
@@ -152,6 +152,10 @@ async def move_path(ctx: ToolContext, source: str, destination: str) -> ToolResu
     src, dst = ctx.resolve(source), ctx.resolve(destination)
     if not src.exists():
         return ToolResult(f"No such file or folder: {src}", is_error=True)
+    for p in (src, dst):
+        reason = ctx.off_limits(p)
+        if reason:
+            raise Refused(reason)
     if not (ctx.in_workspace(src) and ctx.in_workspace(dst)):
         if not await ctx.approve("Move outside Xyro Files", f"{src}\n→ {dst}", "write"):
             return ToolResult("The user declined.", is_error=True)
@@ -181,6 +185,9 @@ async def delete_path(ctx: ToolContext, path: str) -> ToolResult:
     p = ctx.resolve(path)
     if not p.exists():
         return ToolResult(f"No such file or folder: {p}", is_error=True)
+    reason = ctx.off_limits(p)
+    if reason:
+        raise Refused(reason)
     what = "folder and everything in it" if p.is_dir() else "file"
     if not await ctx.approve(f"Delete {what}", str(p), "delete"):     # deletes always ask
         return ToolResult("The user declined the delete.", is_error=True)

@@ -123,3 +123,28 @@ def test_submit_plan_turns_plan_mode_off_only_when_approved(tmp_path):
 def test_skills_parse():
     names = {s["name"] for s in system.list_skills()}
     assert {"skill-creator", "roblox-luau", "vscode-coding"} <= names
+
+
+# --- review fixes: I3, I4 — Xyro's own folder and its private data are off-limits to file tools ---
+def test_file_tools_cannot_change_xyro_itself(tmp_path):
+    from xyro.config import ROOT
+    from xyro.tools.base import Refused
+    ctx, asked = make_ctx(tmp_path, answer=True)
+    target = ROOT / "xyro" / "zz_should_never_exist.py"
+    with pytest.raises(Refused, match="propose_change"):
+        run(files.write_file(ctx, str(target), "x = 1"))
+    assert not target.exists() and asked == []
+    ctx.session["project"] = str(ROOT)          # even when Xyro's folder is the chat's project
+    with pytest.raises(Refused):
+        run(files.edit_file(ctx, str(ROOT / "README.md"), "Xyro", "Hacked", replace_all=True))
+    with pytest.raises(Refused):
+        run(files.move_path(ctx, str(ROOT / "README.md"), str(tmp_path / "moved.md")))
+
+
+def test_file_tools_cannot_touch_private_data(tmp_path):
+    from xyro.tools.base import Refused
+    ctx, asked = make_ctx(tmp_path, answer=True)
+    for p in (".xyro/checkpoints/s/3/manifest.json", ".XYRO/chats/x.json"):
+        with pytest.raises(Refused, match="private"):
+            run(files.write_file(ctx, p, "[]"))
+    assert not (ctx.workspace / ".xyro" / "checkpoints").exists() and asked == []

@@ -16,6 +16,7 @@ from .config import Config
 from .compact import compact
 from .models import ModelManager, cache_key, effective_ctx
 from .tools import ToolContext, ToolResult, tools_for
+from .tools.base import Refused
 from .progress import reading_event, speed_event
 from .prompt import build_messages, chat_context, stable_prompt
 
@@ -177,6 +178,8 @@ class Agent:
                         try:
                             out = await tool.handler(ctx, **args)
                             result = out if isinstance(out, ToolResult) else ToolResult(str(out))
+                        except Refused as e:
+                            result = ToolResult(f"Not allowed: {e}", is_error=True)
                         except TypeError as e:
                             result = ToolResult(f"Bad arguments for {name}: {e}", is_error=True)
                         except Exception as e:  # a tool crash must not kill the chat

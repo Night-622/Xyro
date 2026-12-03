@@ -360,8 +360,12 @@ async def undo(sid: str, turn: int, request: Request):
     check(request)
     if sid in ACTIVE:
         raise HTTPException(409, "Wait for this chat to finish, or stop it, before undoing.")
-    restored = CHECKPOINTS.restore(sid, turn)
     s = session(sid)
+    recorded = next((r["checkpoint"]["files"] for r in s.get("ui", [])
+                     if r.get("checkpoint", {}).get("turn") == turn), [])
+    restored = CHECKPOINTS.restore(sid, turn, only=recorded)
+    if not restored:
+        return {"restored": []}
     for r in s.get("ui", []):
         if r.get("checkpoint", {}).get("turn") == turn:
             r["checkpoint"]["undone"] = True

@@ -6,6 +6,7 @@ The first save of a path in a turn wins, so undo always goes back to how it was 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -54,12 +55,16 @@ class Checkpoints:
     def changed(self, sid: str, turn: int) -> list[str]:
         return [e["path"] for e in self._manifest(sid, turn)]
 
-    def restore(self, sid: str, turn: int) -> list[str]:
-        """Put every saved path back; newest change first. Returns the paths restored."""
+    def restore(self, sid: str, turn: int, only: list[str] | None = None) -> list[str]:
+        """Put saved paths back, newest change first. `only`: the paths recorded when the turn ended;
+        anything else in the manifest is ignored (the manifest is a file, so don't trust it alone)."""
         d, done = self._dir(sid, turn), []
+        allowed = None if only is None else {os.path.normcase(str(Path(x).resolve())) for x in only}
         for e in reversed(self._manifest(sid, turn)):
             p = Path(e["path"])
-            if e["kind"] == "too-big":
+            if e["kind"] == "too-big" or not str(e.get("backup", "")).isdigit():
+                continue
+            if allowed is not None and os.path.normcase(str(p.resolve())) not in allowed:
                 continue
             if p.is_dir():
                 shutil.rmtree(p)

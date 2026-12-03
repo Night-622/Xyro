@@ -6,7 +6,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from ..config import Config
+from ..config import ROOT, Config
+
+
+class Refused(Exception):
+    """A tool action that is never allowed, whatever the user clicked before. The model is told why."""
+
+
+def _inside(path: Path, root: Path) -> bool:
+    a, b = os.path.normcase(str(path.resolve())), os.path.normcase(str(root.resolve()))
+    return a == b or a.startswith(b.rstrip("\\/") + os.sep)
 
 
 @dataclass
@@ -56,6 +65,16 @@ class ToolContext:
                 path = (self.project or self.workspace) / path
         return path.resolve()
 
+    def off_limits(self, path: Path) -> str | None:
+        """Places the file tools must never change: Xyro itself, and its private data."""
+        if _inside(path, ROOT):
+            return ("That's Xyro's own folder. Changes to Xyro go through propose_change, so the user "
+                    "can review the exact diff and the tests run.")
+        if _inside(path, self.workspace / ".xyro"):
+            return ("That's Xyro's private data folder (chats, memory, undo history, caches); "
+                    "tools can't change it.")
+        return None
+
     def in_workspace(self, path: Path) -> bool:
         """Inside Xyro Files or the chat's project folder: places Xyro may change freely."""
         for root in filter(None, (self.workspace, self.project)):
@@ -67,7 +86,11 @@ class ToolContext:
         return False
 
     async def allow_write(self, path: Path, action: str) -> bool:
-        """Writes inside Xyro Files or the project folder are free; anywhere else needs the user's click."""
+        """Writes inside Xyro Files or the project folder are free; anywhere else needs the user's click.
+        Xyro's own folder and its private data are never writable here (raises Refused)."""
+        reason = self.off_limits(path)
+        if reason:
+            raise Refused(reason)
         if self.in_workspace(path):
             return True
         return await self.approve(f"{action} outside Xyro Files", str(path), "write")
