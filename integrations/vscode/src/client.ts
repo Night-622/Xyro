@@ -103,6 +103,13 @@ export class XyroClient {
     await this.request(`/v1/xyro/stop/${enc(sessionId)}`, { method: "POST" });
   }
 
+  /** A text file as it was before reply `turn` changed it (from Xyro's undo copy). */
+  async original(sessionId: string, turn: number, path: string): Promise<{ existed: boolean; text: string }> {
+    const route = `/v1/xyro/original/${enc(sessionId)}/${Number(turn)}?path=${enc(path)}`;
+    const j: any = await (await this.request(route)).json();
+    return { existed: !!j?.existed, text: String(j?.text ?? "") };
+  }
+
   /** Put back the files one reply changed. Returns the paths restored. */
   async undo(sessionId: string, turn: number): Promise<string[]> {
     const j: any = await (await this.request(`/v1/xyro/undo/${enc(sessionId)}/${Number(turn)}`, { method: "POST" })).json();

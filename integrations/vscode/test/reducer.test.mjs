@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
+import os from "node:os";
 import { initialState, reduce, readingText, fmtTime, changedSince, viewItem } from "../out/reducer.js";
 
 const run = (...evs) => evs.reduce((s, e) => reduce(s, e), initialState());
@@ -13,8 +15,10 @@ test("sending adds your message and the model's name, and makes it busy", () => 
   assert.equal(s.busy, true);
 });
 
-test("session remembers the chat id", () => {
-  assert.equal(run({ type: "session", id: "api-abc", title: "t" }).sessionId, "api-abc");
+test("session remembers the chat id and the reply's turn", () => {
+  const s = run({ type: "session", id: "api-abc", title: "t", turn: 2 });
+  assert.equal(s.sessionId, "api-abc");
+  assert.equal(s.turn, 2);
 });
 
 test("text pieces join into one block until a turn ends", () => {
@@ -59,16 +63,25 @@ test("the feel tool is hidden: its mood line shows instead", () => {
   assert.equal(s.items[0].text, "💭 Vesper feels delighted (it worked)");
 });
 
-test("a diff becomes available only after the tool worked", () => {
-  let s = run({ type: "tool_start", id: "w", name: "write_file", args: { path: "a.lua" } },
-    { type: "x_snapshot", id: "w", path: "C:/p/a.lua" });
-  assert.equal(s.items[0].diffPath, "C:/p/a.lua");
-  assert.equal(s.items[0].canDiff, false);
+test("a diff is offered for files in the open folder, once the tool worked", () => {
+  const project = path.join(os.tmpdir(), "proj");
+  let s = initialState(project);
+  for (const e of [{ type: "session", id: "api-a", turn: 4 },
+                   { type: "tool_start", id: "w", name: "write_file", args: { path: "a.lua" } }]) s = reduce(s, e);
+  const t = s.items[0];
+  assert.equal(t.diffPath, path.join(project, "a.lua"));
+  assert.equal(t.diffTurn, 4);
+  assert.equal(t.diffSession, "api-a");
+  assert.equal(t.canDiff, false);
   s = reduce(s, { type: "tool_end", id: "w", name: "write_file", ok: true, text: "Wrote" });
   assert.equal(s.items[0].canDiff, true);
-  const f = run({ type: "tool_start", id: "w", name: "write_file", args: { path: "a.lua" } },
-    { type: "x_snapshot", id: "w", path: "C:/p/a.lua" }, { type: "tool_end", id: "w", name: "write_file", ok: false, text: "declined" });
-  assert.equal(f.items[0].canDiff, false);
+  const failed = [{ type: "tool_start", id: "w", name: "write_file", args: { path: "a.lua" } },
+    { type: "tool_end", id: "w", name: "write_file", ok: false, text: "declined" }].reduce(reduce, initialState(project));
+  assert.equal(failed.items[0].canDiff, false);
+  const outside = reduce(initialState(project), { type: "tool_start", id: "w", name: "write_file", args: { path: path.join(os.tmpdir(), "elsewhere", "a.lua") } });
+  assert.equal(outside.items[0].diffPath, null);
+  const reading = reduce(initialState(project), { type: "tool_start", id: "r", name: "read_file", args: { path: "a.lua" } });
+  assert.equal(reading.items[0].diffPath, null);
 });
 
 test("approvals: waiting, then answered; only some kinds can be approved here", () => {

@@ -2,6 +2,7 @@
 // Events starting with "x_" come from the extension itself (sending, snapshots, undo results...).
 // No vscode import: unit-tested with node --test.
 import { renderMarkdown } from "./markdown";
+import { diffTarget } from "./paths";
 import type { XyroEvent } from "./sse";
 
 // Kinds an API key may approve (xyro/runner.py TRUSTED_KINDS); the rest only on the site.
@@ -15,7 +16,8 @@ export type Item = Base & (
   | { kind: "text"; text: string }
   | { kind: "thinking"; text: string }
   | { kind: "tool"; id: string; name: string; summary: string; args: string; status: "running" | "ok" | "failed";
-      output: string; files: string[]; diffPath: string | null; canDiff: boolean }
+      output: string; files: string[];
+      diffPath: string | null; diffSession: string | null; diffTurn: number; canDiff: boolean }
   | { kind: "approval"; id: string; title: string; detail: string; approvalKind: string; siteOnly: boolean;
       state: "waiting" | "sending" | "approved" | "denied" }
   | { kind: "auto"; title: string; approved: boolean }
@@ -42,11 +44,13 @@ export interface ChatState {
   rev: number;            // bumped on every change; each item keeps the rev it last changed at
   open: boolean;          // the last text/thinking block can still grow
   hidden: string[];       // tool ids not shown (the feel tool: its mood line shows instead)
+  project: string | null; // the open folder: files Xyro changes there get a diff
+  turn: number;           // this reply's number (from the session event)
 }
 
-export function initialState(): ChatState {
+export function initialState(project: string | null = null): ChatState {
   return { items: [], busy: false, progress: "", progressBase: "", speed: null, sessionId: null, title: "",
-           todos: [], rev: 0, open: false, hidden: [] };
+           todos: [], rev: 0, open: false, hidden: [], project, turn: 0 };
 }
 
 export const fmtTime = (secs: number): string => {
@@ -146,11 +150,6 @@ export function reduce(s: ChatState, ev: XyroEvent): ChatState {
       s.busy = false;
       setProgress(s, "");
       break;
-    case "x_snapshot": {
-      const t = find(s, "tool", (i) => i.id === ev.id);
-      if (t) { t.diffPath = String(ev.path); touch(s, t); }
-      break;
-    }
     case "x_approval_sending": {
       const a = find(s, "approval", (i) => i.id === ev.id);
       if (a && a.state === "waiting") { a.state = "sending"; touch(s, a); }
@@ -182,6 +181,7 @@ export function reduce(s: ChatState, ev: XyroEvent): ChatState {
     case "session":
       s.sessionId = String(ev.id);
       s.title = String(ev.title ?? s.title);
+      s.turn = Number(ev.turn ?? 0);
       s.rev++;
       break;
     case "status": setProgress(s, String(ev.text ?? "")); break;
@@ -197,7 +197,8 @@ export function reduce(s: ChatState, ev: XyroEvent): ChatState {
       if (ev.name === "feel") { s.hidden.push(String(ev.id)); break; }
       add(s, { kind: "tool", id: String(ev.id), name: String(ev.name), summary: argSummary(ev.args),
                args: JSON.stringify(ev.args ?? {}, null, 2), status: "running", output: "", files: [],
-               diffPath: null, canDiff: false });
+               diffPath: diffTarget(String(ev.name), ev.args, s.project ?? undefined), diffSession: s.sessionId,
+               diffTurn: s.turn, canDiff: false });
       setProgress(s, `Running ${ev.name}`);
       break;
     case "tool_end": {

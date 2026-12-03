@@ -70,6 +70,19 @@ test("approve, answer, stop and undo call their routes", async () => {
   } finally { server.close(); }
 });
 
+test("original fetches a file's copy from before a reply", async () => {
+  const { server, seen, url } = await fakeXyro((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ path: "C:\\p\\a b.lua", existed: true, text: "old" }));
+  });
+  try {
+    const o = await new XyroClient(url, KEY).original("api-s", 3, "C:\\p\\a b.lua");
+    assert.deepEqual(o, { existed: true, text: "old" });
+    assert.equal(seen[0].method, "GET");
+    assert.equal(seen[0].url, "/v1/xyro/original/api-s/3?path=C%3A%5Cp%5Ca%20b.lua");
+  } finally { server.close(); }
+});
+
 test("ids in routes are escaped", async () => {
   const { server, seen, url } = await fakeXyro((req, res) => { res.writeHead(200); res.end("{}"); });
   try {
