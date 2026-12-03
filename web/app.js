@@ -214,9 +214,19 @@ function handle(v, prog, ev) {
     case "speed": $("#model-status").textContent = `${ev.tps} tokens/s`; setProg(v, prog, `Writing · ${ev.tps} tokens/s`); break;
     case "heartbeat": if (prog.dataset.base) { prog.textContent = `${prog.dataset.base} · ${fmtTime(ev.elapsed)}`; v.body.append(prog); } break;
     case "error": v.body.append(el("div", "error", ev.text)); break;
+    case "busy": busyCard(v, ev); break;
   }
   scrollDown();
 }
+function busyCard(v, ev) {
+  const box = el("div", "error busy");
+  box.append(el("div", null, `${ev.model} is busy with “${ev.title}”. Only one model fits in memory, so your message wasn't sent.`));
+  const stopBtn = el("button", "danger", "Stop that chat");
+  stopBtn.onclick = async () => { await api(`/api/stop/${ev.session}`, { method: "POST" }); stopBtn.disabled = true; stopBtn.textContent = "Stopping… send your message again in a moment"; };
+  box.append(stopBtn);
+  v.body.append(box);
+}
+
 // ---------- progress line (all numbers come from the model server) ----------
 const fmtTime = (s) => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return m ? `${m}:${String(s % 60).padStart(2, "0")}` : `${s}s`; };
 function readingText(ev) {

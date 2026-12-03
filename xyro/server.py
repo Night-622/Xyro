@@ -125,6 +125,26 @@ async def delete_session(sid: str, request: Request):
 
 
 # --- chat --------------------------------------------------------------------
+ACTIVE: dict[str, str] = {}  # session id -> model id, for chats that are running right now
+
+
+def busy_conflict(active: dict[str, str], sid: str, model_id: str) -> str | None:
+    """Another running chat that needs a different model (only one model fits in memory)."""
+    return next((other for other, m in active.items() if other != sid and m != model_id), None)
+
+
+def _busy_response(sid: str, title: str, other: str) -> StreamingResponse:
+    o = SESSIONS.get(other, {})
+    ev = {"type": "busy", "model": CFG.models[ACTIVE[other]].display, "session": other,
+          "title": o.get("title", "another chat")}
+
+    async def stream():
+        yield _sse({"type": "session", "id": sid, "title": title})
+        yield _sse(ev)
+        yield _sse({"type": "done"})
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
+
 @app.post("/api/chat")
 async def chat(request: Request):
     check(request)
@@ -134,6 +154,9 @@ async def chat(request: Request):
     model_id = body.get("model") or CFG.default_model
     if model_id not in CFG.models:
         raise HTTPException(400, "unknown model")
+    other = busy_conflict(ACTIVE, sid, model_id)
+    if other:  # don't switch models under a running chat; let the user decide
+        return _busy_response(sid, s["title"], other)
     effort = body.get("effort", "medium")
     s["plan_mode"] = bool(body.get("plan_mode", s.get("plan_mode")))
     text = (body.get("message") or "").strip()
@@ -184,6 +207,7 @@ async def chat(request: Request):
 
     async def worker():
         reply = {"role": "assistant", "model": model_id, "items": []}
+        ACTIVE[sid] = model_id
         try:
             async for ev in AGENT.run(s, model_id, effort, ctx):
                 await queue.put(ev)
@@ -193,6 +217,7 @@ async def chat(request: Request):
         except Exception as e:  # report, never hang the page
             await queue.put({"type": "error", "text": f"{type(e).__name__}: {e}"})
         finally:
+            ACTIVE.pop(sid, None)
             s["ui"].append(reply)
             save(s)
             await queue.put(None)
@@ -261,6 +286,9 @@ async def plan_mode(sid: str, request: Request):
 @app.post("/api/model/{model_id}")
 async def load_model(model_id: str, request: Request):
     check(request)
+    other = busy_conflict(ACTIVE, "", model_id)
+    if other:
+        raise HTTPException(409, f"{CFG.models[ACTIVE[other]].display} is busy with another chat.")
     try:
         await MODELS.ensure(model_id)
     except ModelError as e:
