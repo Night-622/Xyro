@@ -1,0 +1,92 @@
+"""Loads config/xyro.toml and knows where everything lives on this PC."""
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG_FILE = ROOT / "config" / "xyro.toml"
+
+LLAMA_BIN = ROOT / "engine" / "build" / "baseline" / "bin" / "Release"
+SD_BIN = ROOT / "engine" / "build" / "sd" / "bin" / "Release"
+MEDIA_DIR = Path(r"C:\XyroModels\media")
+# CUDA 13 keeps its runtime DLLs in bin\x64 (older versions used bin).
+CUDA_BIN = Path(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5\bin\x64")
+
+
+@dataclass
+class ModelSpec:
+    id: str
+    display: str
+    command: str
+    file: Path
+    kind: str
+    role: str
+    ctx: int
+    media: bool = False          # may create images / video / 3D
+    vision: Path | None = None   # mmproj file, lets the model see images
+
+    def main_file(self) -> Path | None:
+        """The GGUF to load: the file itself, or the first shard of a split model."""
+        if self.file.is_file():
+            return self.file
+        if self.file.is_dir():
+            shards = sorted(self.file.glob("*-00001-of-*.gguf")) or sorted(self.file.glob("*.gguf"))
+            return shards[0] if shards else None
+        return None
+
+    def available(self) -> bool:
+        f = self.main_file()
+        if f is None:
+            return False
+        if self.file.is_dir():  # split model: every shard must be fully downloaded
+            import re
+            m = re.search(r"-of-(\d+)\.gguf$", f.name)
+            if m and len(list(self.file.glob("*-of-*.gguf"))) < int(m.group(1)):
+                return False
+        return True
+
+
+@dataclass
+class Config:
+    host: str = "127.0.0.1"
+    port: int = 8800
+    backend_port: int = 8801
+    vram_gb: float = 8
+    ram_gb: float = 32
+    cpu_threads: int = 16
+    workspace: Path = Path.home() / "Documents" / "Xyro Files"
+    models: dict[str, ModelSpec] = field(default_factory=dict)
+    default_model: str = "xyro-mini"
+
+
+def load() -> Config:
+    raw = tomllib.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+    hw, srv = raw.get("hardware", {}), raw.get("server", {})
+    cfg = Config(
+        host=srv.get("host", "127.0.0.1"),
+        port=int(srv.get("port", 8800)),
+        backend_port=int(srv.get("backend_port", 8801)),
+        vram_gb=float(hw.get("vram_gb", 8)),
+        ram_gb=float(hw.get("ram_gb", 32)),
+        cpu_threads=int(hw.get("cpu_threads", 16)),
+        default_model=raw.get("default_model", "xyro-mini"),
+    )
+    if "workspace" in raw:
+        cfg.workspace = Path(os.path.expandvars(raw["workspace"]))
+    for mid, m in raw.get("models", {}).items():
+        cfg.models[mid] = ModelSpec(
+            id=mid,
+            display=m["display"],
+            command=m["command"],
+            file=Path(m["file"]),
+            kind=m.get("kind", "dense"),
+            role=m.get("role", ""),
+            ctx=int(m.get("ctx", 8192)),
+            media=bool(m.get("media", False)),
+            vision=Path(m["vision"]) if m.get("vision") else None,
+        )
+    cfg.workspace.mkdir(parents=True, exist_ok=True)
+    return cfg

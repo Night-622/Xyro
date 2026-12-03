@@ -1,41 +1,57 @@
-# Xyro configuration — hardware profile and models for this PC.
-# The engine re-measures hardware at startup (hw_probe); these are the
-# limits it must stay under.
+# Xyro configuration: hardware limits and models for this PC.
+# Top-level keys must stay ABOVE the first [table] header (TOML rule).
+
+default_model = "xyro-mini"
+# Where Xyro saves what it makes. It can write anywhere else only after you approve.
+workspace = '%USERPROFILE%\Documents\Xyro Files'
 
 [hardware]
-gpu          = "RTX 3060 Ti"
-vram_gb      = 8
-vram_reserve_gb = 0.8        # leave for Windows / display
-ram_gb       = 32
-ram_reserve_gb = 6           # leave for Windows, VS Code, Roblox Studio
-cpu_threads  = 16            # i9-12900KF: 8 P-cores + 8 E-cores
+gpu             = "RTX 3060 Ti"
+vram_gb         = 8
+vram_reserve_gb = 0.8        # left for Windows and the display
+ram_gb          = 32
+ram_reserve_gb  = 6          # left for Windows, VS Code and Roblox Studio
+cpu_threads     = 16         # i9-12900KF: 8 P-cores + 8 E-cores
 
 [server]
-host = "127.0.0.1"
-port = 8800
+host         = "127.0.0.1"
+port         = 8800          # the Xyro site
+backend_port = 8801          # the model server behind it
 
 [models.xyro-mini]
 display = "Xyro Mini"
 command = "/mini"
-file    = 'D:\XyroModels\xyro-mini\Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf'
-kind    = "moe"              # 35B total, ~3B active
+file    = 'C:\XyroModels\xyro-mini\Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf'
+kind    = "moe"              # 35B total, about 3B active. Measured 40.6 tok/s
 role    = "fast, everyday"
 ctx     = 32768
 
 [models.xyro]
 display = "Xyro"
 command = "/xyro"
-file    = 'D:\XyroModels\xyro\Qwen3.8-27B-UD-Q4_K_XL.gguf'
+file    = 'C:\XyroModels\xyro\Qwen3.8-27B-UD-Q4_K_XL.gguf'
+vision  = 'C:\XyroModels\xyro\mmproj-F16.gguf'
 kind    = "dense"            # 27B dense
 role    = "main smart model"
 ctx     = 16384
+media   = true
 
 [models.xyro-max]
 display = "Xyro Max"
 command = "/max"
-file    = 'D:\XyroModels\xyro-max\UD-Q2_K_XL'   # split GGUF: engine loads the first shard
-kind    = "moe-streamed"     # 125B total, ~6B active; experts streamed from disk
+file    = 'C:\XyroModels\xyro-max\UD-Q2_K_XL'      # split GGUF, the first shard is loaded
+vision  = 'C:\XyroModels\xyro-max\mmproj-F16.gguf'
+kind    = "moe-streamed"     # 125B total, about 6B active, experts streamed from NVMe
 role    = "big, slow, deep"
 ctx     = 8192
+media   = true
 
-default_model = "xyro-mini"
+[models.xyro-ultra]
+display = "Xyro Ultra"
+command = "/ultra"
+file    = 'D:\XyroModels\xyro-ultra\MiMo-V2.6-Pro-RL-Q2_K'   # split GGUF on the HDD
+vision  = 'D:\XyroModels\xyro-ultra\mmproj-MiMo-V2.6-Pro-RL-Q8_0.gguf'
+kind    = "moe-streamed"     # 1.02T total, about 42B active, experts streamed from HDD
+role    = "huge, overnight jobs"
+ctx     = 8192
+media   = true

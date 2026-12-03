@@ -1,0 +1,202 @@
+"""Commands, web access, to-do lists, skills, memory and planning mode."""
+from __future__ import annotations
+
+import asyncio
+import html
+import re
+import subprocess
+from datetime import date
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+import httpx
+
+from ..config import ROOT
+from .base import Tool, ToolContext, ToolResult, i, params, s
+
+SKILLS_DIR = ROOT / "skills"
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Xyro/0.1"}
+
+
+# --- commands ----------------------------------------------------------------
+async def run_command(ctx: ToolContext, command: str, cwd: str = "", timeout_seconds: int = 120) -> ToolResult:
+    workdir = ctx.resolve(cwd) if cwd else ctx.workspace
+    if not await ctx.approve("Run a command", f"{command}\n\n(in {workdir})", "command"):
+        return ToolResult("The user declined to run this command.", is_error=True)
+
+    def _run() -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+            cwd=str(workdir), capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=max(5, min(timeout_seconds, 3600)), creationflags=subprocess.CREATE_NO_WINDOW)
+
+    try:
+        r = await asyncio.to_thread(_run)
+    except subprocess.TimeoutExpired:
+        return ToolResult(f"Timed out after {timeout_seconds}s.", is_error=True)
+    out = (r.stdout or "") + (("\n[stderr]\n" + r.stderr) if r.stderr else "")
+    if len(out) > 30_000:
+        out = out[:15_000] + "\n...(cut)...\n" + out[-15_000:]
+    return ToolResult(f"exit code {r.returncode}\n{out}".strip(), is_error=r.returncode != 0)
+
+
+# --- web ---------------------------------------------------------------------
+def _html_to_text(raw: str) -> str:
+    raw = re.sub(r"(?is)<(script|style|noscript|svg).*?</\1>", " ", raw)
+    raw = re.sub(r"(?i)<br\s*/?>|</(p|div|li|h[1-6]|tr)>", "\n", raw)
+    raw = re.sub(r"(?s)<[^>]+>", " ", raw)
+    raw = html.unescape(raw)
+    raw = re.sub(r"[ \t]+", " ", raw)
+    return re.sub(r"\n\s*\n+", "\n\n", raw).strip()
+
+
+async def web_fetch(ctx: ToolContext, url: str, max_chars: int = 20000) -> ToolResult:
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+    try:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers=UA) as c:
+            r = await c.get(url)
+    except httpx.HTTPError as e:
+        return ToolResult(f"Could not fetch {url}: {e}", is_error=True)
+    ctype = r.headers.get("content-type", "")
+    text = _html_to_text(r.text) if "html" in ctype else r.text
+    return ToolResult(f"[{r.status_code}] {url}\n\n{text[:max_chars]}")
+
+
+async def web_search(ctx: ToolContext, query: str, max_results: int = 8) -> ToolResult:
+    try:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=True, headers=UA) as c:
+            r = await c.post("https://html.duckduckgo.com/html/", data={"q": query})
+    except httpx.HTTPError as e:
+        return ToolResult(f"Search failed: {e}", is_error=True)
+    results = []
+    for m in re.finditer(r'(?s)class="result__a" href="([^"]+)"[^>]*>(.*?)</a>.*?class="result__snippet"[^>]*>(.*?)</a>', r.text):
+        href, title, snip = m.groups()
+        q = parse_qs(urlparse(html.unescape(href)).query)
+        link = unquote(q["uddg"][0]) if "uddg" in q else html.unescape(href)
+        results.append(f"- {_html_to_text(title)}\n  {link}\n  {_html_to_text(snip)}")
+        if len(results) >= max_results:
+            break
+    return ToolResult("\n".join(results) if results else "No results.")
+
+
+# --- to-dos ------------------------------------------------------------------
+async def todo_write(ctx: ToolContext, todos: list[dict]) -> ToolResult:
+    clean = [{"content": str(t.get("content", "")), "status": t.get("status", "pending")} for t in todos]
+    ctx.session["todos"] = clean
+    await ctx.emit({"type": "todos", "todos": clean})
+    mark = {"completed": "[x]", "in_progress": "[~]"}
+    return ToolResult("\n".join(f"{mark.get(t['status'], '[ ]')} {t['content']}" for t in clean))
+
+
+# --- skills ------------------------------------------------------------------
+def parse_skill(path: Path) -> dict | None:
+    text = path.read_text(encoding="utf-8")
+    m = re.match(r"(?s)^---\s*\n(.*?)\n---\s*\n?(.*)$", text)
+    if not m:
+        return None
+    meta = {}
+    for line in m.group(1).splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            meta[k.strip()] = v.strip().strip('"').strip("'")
+    if "name" not in meta or "description" not in meta:
+        return None
+    return {"name": meta["name"], "description": meta["description"], "body": m.group(2), "path": str(path)}
+
+
+def list_skills() -> list[dict]:
+    out = []
+    for f in sorted(SKILLS_DIR.glob("*/SKILL.md")):
+        sk = parse_skill(f)
+        if sk:
+            out.append(sk)
+    return out
+
+
+async def load_skill(ctx: ToolContext, name: str) -> ToolResult:
+    for sk in list_skills():
+        if sk["name"] == name:
+            folder = Path(sk["path"]).parent
+            extras = [str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file() and p.name != "SKILL.md"]
+            more = f"\n\nOther files in this skill (read with read_file, folder {folder}): {extras}" if extras else ""
+            return ToolResult(f"# Skill: {name}\n\n{sk['body']}{more}")
+    return ToolResult(f"No skill named {name!r}. Available: {[s['name'] for s in list_skills()]}", is_error=True)
+
+
+async def save_skill(ctx: ToolContext, name: str, description: str, body: str) -> ToolResult:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,48}", name):
+        return ToolResult("Skill names are lowercase letters, digits and dashes.", is_error=True)
+    path = SKILLS_DIR / name / "SKILL.md"
+    content = f"---\nname: {name}\ndescription: {description}\n---\n\n{body.strip()}\n"
+    verb = "Update" if path.exists() else "Add"
+    if not await ctx.approve(f"{verb} skill '{name}'", content, "skill"):   # skills change Xyro itself
+        return ToolResult("The user declined this skill.", is_error=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return ToolResult(f"Saved skill {name} at {path}. It is available from the next message.", files=[str(path)])
+
+
+# --- memory ------------------------------------------------------------------
+def memory_file(ctx: ToolContext) -> Path:
+    return ctx.workspace / ".xyro" / "memory.md"
+
+
+async def remember(ctx: ToolContext, fact: str) -> ToolResult:
+    f = memory_file(ctx)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with f.open("a", encoding="utf-8") as fh:
+        fh.write(f"- ({date.today().isoformat()}) {fact.strip()}\n")
+    return ToolResult("Saved to long-term memory.")
+
+
+async def forget(ctx: ToolContext, text: str) -> ToolResult:
+    f = memory_file(ctx)
+    if not f.exists():
+        return ToolResult("Memory is empty.")
+    lines = f.read_text(encoding="utf-8").splitlines()
+    keep = [l for l in lines if text.lower() not in l.lower()]
+    f.write_text("\n".join(keep) + ("\n" if keep else ""), encoding="utf-8")
+    return ToolResult(f"Removed {len(lines) - len(keep)} memory line(s).")
+
+
+# --- planning mode -----------------------------------------------------------
+async def submit_plan(ctx: ToolContext, plan: str) -> ToolResult:
+    """Ends planning mode, but only if the user approves the plan."""
+    if not ctx.session.get("plan_mode"):
+        return ToolResult("Not in planning mode; just carry on.")
+    ok = await ctx.approve("Approve this plan?", plan, "plan")
+    if ok:
+        ctx.session["plan_mode"] = False
+        await ctx.emit({"type": "mode", "plan_mode": False})
+        return ToolResult("The user approved the plan. Planning mode is off: carry it out now, step by step.")
+    return ToolResult("The user did not approve the plan. Ask what to change, then revise it.", is_error=True)
+
+
+TOOLS = [
+    Tool("run_command", "Run a PowerShell command on the user's PC (build, test, git, install, run scripts). "
+         "Always asks the user first.",
+         params(["command"], command=s("PowerShell command"), cwd=s("working folder (default Xyro Files)"),
+                timeout_seconds=i("default 120")), run_command),
+    Tool("web_fetch", "Download a web page and return its text.",
+         params(["url"], url=s("URL"), max_chars=i("default 20000")), web_fetch, read_only=True),
+    Tool("web_search", "Search the web (DuckDuckGo). Returns titles, links and snippets.",
+         params(["query"], query=s("search terms"), max_results=i("default 8")), web_search, read_only=True),
+    Tool("todo_write", "Keep a visible to-do list for multi-step work. Send the WHOLE list each time; "
+         "status is pending, in_progress or completed.",
+         params(["todos"], todos={"type": "array", "items": {"type": "object", "properties": {
+             "content": {"type": "string"}, "status": {"type": "string",
+                                                       "enum": ["pending", "in_progress", "completed"]}},
+             "required": ["content", "status"]}}), todo_write, read_only=True),
+    Tool("load_skill", "Load the full instructions of a skill listed in your system prompt.",
+         params(["name"], name=s("skill name")), load_skill, read_only=True),
+    Tool("save_skill", "Create or update a skill (asks the user). Use the skill-creator skill first.",
+         params(["name", "description", "body"], name=s("kebab-case name"),
+                description=s("one line: what it does and WHEN to use it"), body=s("markdown instructions")),
+         save_skill),
+    Tool("remember", "Save a lasting fact about the user or their projects to long-term memory.",
+         params(["fact"], fact=s("one fact")), remember),
+    Tool("forget", "Remove memory lines containing this text.", params(["text"], text=s("text to match")), forget),
+    Tool("submit_plan", "In planning mode: present your finished plan for the user's approval.",
+         params(["plan"], plan=s("the plan, in markdown")), submit_plan, read_only=True),
+]

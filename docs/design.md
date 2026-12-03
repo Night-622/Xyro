@@ -29,6 +29,10 @@ The GitHub repo (github.com/Night-622/Xyro) and the local folder `C:\Users\Other
   | **Xyro Mini** | `/mini` | Qwen3.6-35B-A3B | fast, everyday |
   | **Xyro** | `/xyro` | Qwen3.8-27B | main smart model |
   | **Xyro Max** | `/max` | Qwen3.8-Flash-Next | big, slow, deep |
+  | **Xyro Ultra** | `/ultra` | MiMo-V2.6 Pro RL, Q2_K (418.8 GB, ggml-org) on the D: HDD | overnight jobs |
+
+  Xyro Ultra was added on 2026-12-03 at Michael's request. It is about 42B active parameters, so it reads about 15 GB from the HDD per token, roughly 1–2 minutes per token. On NVMe it would be about 20–40× faster.
+- **Model locations (updated):** Mini, Xyro and Max live on `C:\XyroModels` (NVMe), and Ultra lives on `D:\XyroModels`.
 
   The engine also serves them under the API ids `xyro-mini`, `xyro` and `xyro-max`.
 - **Storage.** The fast and smart models load completely into RAM plus video memory. Keeping them on D: only makes startup slower; generation runs at full speed. Only the big model depends on disk speed.

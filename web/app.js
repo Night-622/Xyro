@@ -1,0 +1,323 @@
+import { marked } from "/static/vendor/marked.esm.js";
+import DOMPurify from "/static/vendor/purify.es.mjs";
+
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const api = (path, opts = {}) => fetch(path, { ...opts, headers: { "x-xyro-token": window.XYRO_TOKEN, ...(opts.body && !(opts.body instanceof FormData) ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } });
+const md = (text) => { const d = el("div", "md"); d.innerHTML = DOMPurify.sanitize(marked.parse(text || "")); addCopyButtons(d); return d; };
+
+const IMG = /\.(png|jpe?g|webp|gif|bmp|svg)$/i, VID = /\.(mp4|webm|mov|m4v|ogv)$/i, M3D = /\.(glb|gltf|obj|stl|ply|fbx)$/i;
+const state = { session: localStorage.getItem("xyro.session") || null, model: localStorage.getItem("xyro.model"), models: [], busy: false, attachments: [], filesPath: "" };
+
+// ---------- models ----------
+async function loadModels() {
+  const r = await (await fetch("/api/models")).json();
+  state.models = r.models;
+  if (!state.model || !r.models.find((m) => m.id === state.model)) state.model = r.default;
+  renderModels(r.status);
+}
+function renderModels(status = {}) {
+  const box = $("#model-picker"); box.innerHTML = "";
+  for (const m of state.models) {
+    const b = el("button", "model" + (m.id === state.model ? " active" : ""));
+    b.setAttribute("role", "radio"); b.setAttribute("aria-checked", m.id === state.model);
+    const dotCls = !m.available ? "missing" : status.current === m.id ? (status.state === "ready" ? "ready" : status.state === "loading" ? "loading" : "") : "";
+    const name = el("span", "name"); name.append(el("span", "dot " + dotCls), m.display);
+    b.append(name, el("span", "role", m.available ? m.role : "not downloaded yet"));
+    b.title = `${m.display} (${m.command})${m.media ? " · makes images, video, 3D" : ""}${m.vision ? " · sees images" : ""}`;
+    b.disabled = !m.available;
+    b.onclick = () => { state.model = m.id; localStorage.setItem("xyro.model", m.id); renderModels(status); updateHint(); };
+    box.append(b);
+  }
+  updateHint();
+}
+function updateHint() {
+  const m = state.models.find((x) => x.id === state.model); if (!m) return;
+  const slow = m.id === "xyro-ultra" ? "Ultra reads from the hard drive: expect 1-2 minutes per word. Best for overnight jobs." :
+               m.id === "xyro-max" ? "Max streams from disk: slow but deep." : "";
+  $("#hint").textContent = [slow, m.media ? "Can make images, video and 3D." : "", m.vision ? "Can see images." : ""].filter(Boolean).join("  ");
+}
+
+// ---------- chats ----------
+async function loadChats() {
+  const list = await (await fetch("/api/sessions")).json();
+  const nav = $("#chat-list"); nav.innerHTML = "";
+  for (const c of list) {
+    const row = el("div", "chat-item" + (c.id === state.session ? " active" : ""));
+    row.append(el("span", null, c.title));
+    const del = el("button", "del", "✕"); del.title = "Delete chat";
+    del.onclick = async (e) => { e.stopPropagation(); if (!confirm("Delete this chat?")) return; await api(`/api/session/${c.id}`, { method: "DELETE" }); if (c.id === state.session) newChat(); loadChats(); };
+    row.append(del);
+    row.onclick = () => openChat(c.id);
+    nav.append(row);
+  }
+}
+function newChat() {
+  state.session = null; localStorage.removeItem("xyro.session");
+  $("#messages").innerHTML = ""; $("#messages").append(welcome);
+  $("#todos").hidden = true; $("#plan-mode").checked = false; syncPlan(); loadChats();
+}
+async function openChat(id) {
+  const s = await (await fetch(`/api/session/${id}`)).json();
+  state.session = id; localStorage.setItem("xyro.session", id);
+  const box = $("#messages"); box.innerHTML = "";
+  for (const m of s.ui || []) {
+    if (m.role === "user") addUser(m.text, m.files || []);
+    else { const v = startAssistant(m.model); for (const it of m.items || []) replay(v, it); }
+  }
+  renderTodos(s.todos || []); $("#plan-mode").checked = !!s.plan_mode; syncPlan(); loadChats(); scrollDown(true);
+}
+function replay(v, it) {
+  if (it.type === "text") { v.text += it.text; v.flush(); }
+  else if (it.type === "thinking") v.think(it.text);
+  else if (it.type === "tool_start") toolStart(v, it);
+  else if (it.type === "tool_end") toolEnd(v, it);
+  else if (it.type === "error") v.body.append(el("div", "error", it.text));
+}
+
+// ---------- rendering ----------
+const welcome = $("#welcome");
+function addUser(text, files) {
+  welcome.remove();
+  const m = el("div", "msg user"); m.append(el("div", "who", "You"));
+  if (text) m.append(el("div", "bubble", text));
+  if (files.length) m.append(fileCards(files));
+  $("#messages").append(m); scrollDown(true);
+}
+function startAssistant(modelId) {
+  welcome.remove();
+  const info = state.models.find((x) => x.id === modelId);
+  const m = el("div", "msg assistant"); m.append(el("div", "who", info ? info.display : "Xyro"));
+  const body = el("div"); m.append(body); $("#messages").append(m);
+  const v = { body, text: "", textEl: null, thinkEl: null, tools: {} };
+  v.flush = () => {
+    if (!v.textEl) { v.textEl = el("div"); body.append(v.textEl); }
+    v.textEl.replaceChildren(md(v.text));
+  };
+  v.think = (t) => {
+    if (!v.thinkEl) { const d = el("details", "thinking"); d.append(el("summary", null, "Thinking…"), el("div", "body")); body.append(d); v.thinkEl = d; v.textEl = null; }
+    v.thinkEl.querySelector(".body").textContent += t;
+  };
+  v.newTurn = () => { v.text = ""; v.textEl = null; v.thinkEl = null; };
+  return v;
+}
+function argSummary(name, a) {
+  const keys = ["path", "command", "prompt", "query", "url", "zip_path", "source", "name", "image"];
+  for (const k of keys) if (a && a[k]) return String(a[k]);
+  return a ? JSON.stringify(a) : "";
+}
+function toolStart(v, ev) {
+  const d = el("details", "tool"); const sum = el("summary");
+  sum.append(el("span", "spinner"), el("span", "tname", ev.name), el("span", "targ", argSummary(ev.name, ev.args)));
+  d.append(sum); const pre = el("div", "tout", JSON.stringify(ev.args, null, 2)); d.append(pre);
+  v.body.append(d); v.tools[ev.id] = d; v.textEl = null; v.thinkEl = null;
+}
+function toolEnd(v, ev) {
+  let d = v.tools[ev.id];
+  if (!d) { toolStart(v, { id: ev.id, name: ev.name, args: {} }); d = v.tools[ev.id]; }
+  d.querySelector(".spinner")?.replaceWith(el("span", null, ev.ok ? "✓" : "✗"));
+  if (!ev.ok) d.classList.add("err");
+  d.append(el("div", "tout", ev.text));
+  if (ev.files && ev.files.length) v.body.append(fileCards(ev.files));
+}
+function fileURL(p, dl) { return `/file?path=${encodeURIComponent(p)}${dl ? "&download=1" : ""}`; }
+function fileCards(paths) {
+  const box = el("div", "files");
+  for (const p of paths) box.append(fileCard(p));
+  return box;
+}
+function fileCard(p) {
+  const card = el("div", "file-card"); const name = p.split(/[\\/]/).pop();
+  if (IMG.test(p)) { const i = el("img"); i.src = fileURL(p); i.alt = name; i.loading = "lazy"; card.append(i); }
+  else if (VID.test(p)) { const vd = el("video"); vd.src = fileURL(p); vd.controls = true; vd.loop = true; card.append(vd); }
+  else if (M3D.test(p)) { const box = el("div", "viewer3d"); card.append(box); view3D(box, fileURL(p), name); }
+  const meta = el("div", "meta"); meta.append(el("span", null, name));
+  const a = el("a", null, "Download"); a.href = fileURL(p, true); meta.append(a);
+  const open = el("a", null, "Show"); open.href = "#"; open.onclick = (e) => { e.preventDefault(); openFiles(p.replace(/[\\/][^\\/]*$/, "")); };
+  meta.append(open); card.append(meta);
+  return card;
+}
+function addCopyButtons(root) {
+  root.querySelectorAll("pre").forEach((pre) => {
+    const b = el("button", "copy", "Copy");
+    b.onclick = () => { navigator.clipboard.writeText(pre.querySelector("code")?.innerText ?? pre.innerText); b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1200); };
+    pre.append(b);
+  });
+}
+function renderTodos(todos) {
+  const box = $("#todos"); box.innerHTML = "";
+  box.hidden = !todos.length || todos.every((t) => t.status === "completed");
+  for (const t of todos) box.append(el("div", t.status, `${t.status === "completed" ? "☑" : t.status === "in_progress" ? "▶" : "☐"} ${t.content}`));
+}
+function scrollDown(force) {
+  const m = $("#messages");
+  if (force || m.scrollHeight - m.scrollTop - m.clientHeight < 200) m.scrollTop = m.scrollHeight;
+}
+
+// ---------- approvals ----------
+function approvalCard(v, ev) {
+  const c = el("div", "approval" + (ev.kind === "plan" ? " plan" : ""));
+  c.append(el("h4", null, (ev.kind === "plan" ? "📋 " : "⚠️ ") + ev.title));
+  c.append(ev.kind === "plan" || ev.kind === "skill" ? md(ev.detail) : el("pre", null, ev.detail));
+  const row = el("div", "row");
+  const yes = el("button", "primary", ev.kind === "plan" ? "Approve plan" : "Approve");
+  const always = el("button", null, "Always allow in this chat");
+  const no = el("button", null, ev.kind === "plan" ? "Keep planning" : "Deny");
+  const answer = async (approved, alw) => {
+    [yes, always, no].forEach((b) => (b.disabled = true));
+    c.classList.add("done");
+    await api(`/api/approval/${ev.id}`, { method: "POST", body: JSON.stringify({ approved, always: alw }) });
+  };
+  yes.onclick = () => answer(true, false); always.onclick = () => answer(true, true); no.onclick = () => answer(false, false);
+  row.append(yes); if (!["delete", "plan"].includes(ev.kind)) row.append(always); row.append(no);
+  c.append(row); v.body.append(c); v.textEl = null; scrollDown(true);
+}
+
+// ---------- sending ----------
+async function send(text) {
+  if (state.busy) return;
+  text = (text ?? $("#input").value).trim();
+  const files = state.attachments.map((a) => a.path);
+  if (!text && !files.length) return;
+  $("#input").value = ""; autosize(); state.attachments = []; renderAttachments();
+  addUser(text, files);
+  const v = startAssistant(state.model);
+  const prog = el("div", "progress", ""); v.body.append(prog);
+  setBusy(true);
+  try {
+    const res = await api("/api/chat", { method: "POST", body: JSON.stringify({ session_id: state.session, message: text, attachments: files, model: state.model, effort: $("#effort").value, plan_mode: $("#plan-mode").checked }) });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i; while ((i = buf.indexOf("\n\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 2); if (line.startsWith("data: ")) handle(v, prog, JSON.parse(line.slice(6))); }
+    }
+  } catch (e) { v.body.append(el("div", "error", String(e))); }
+  finally { prog.remove(); setBusy(false); loadChats(); refreshStatus(); }
+}
+function handle(v, prog, ev) {
+  switch (ev.type) {
+    case "session": state.session = ev.id; localStorage.setItem("xyro.session", ev.id); break;
+    case "status": $("#model-status").textContent = ev.text; refreshStatus(); break;
+    case "thinking": v.think(ev.text); break;
+    case "text": v.text += ev.text; v.flush(); break;
+    case "turn_end": v.newTurn(); break;
+    case "tool_start": toolStart(v, ev); break;
+    case "tool_end": toolEnd(v, ev); prog.textContent = ""; break;
+    case "progress": prog.textContent = ev.text; v.body.append(prog); break;
+    case "approval": approvalCard(v, ev); break;
+    case "todos": renderTodos(ev.todos); break;
+    case "mode": $("#plan-mode").checked = ev.plan_mode; syncPlan(); break;
+    case "speed": $("#model-status").textContent = `${ev.tps} tokens/s`; break;
+    case "error": v.body.append(el("div", "error", ev.text)); break;
+  }
+  scrollDown();
+}
+function setBusy(b) { state.busy = b; $("#send").hidden = b; $("#stop").hidden = !b; }
+async function refreshStatus() { try { const r = await (await fetch("/api/models")).json(); state.models = r.models; renderModels(r.status); } catch {} }
+
+// ---------- attachments ----------
+async function uploadFiles(fileList) {
+  for (const f of fileList) {
+    const fd = new FormData(); fd.append("file", f);
+    const chip = { name: f.name, path: null }; state.attachments.push(chip); renderAttachments();
+    const r = await api("/api/upload", { method: "POST", body: fd });
+    if (r.ok) { chip.path = (await r.json()).path; } else { state.attachments = state.attachments.filter((c) => c !== chip); alert(`Upload failed: ${f.name}`); }
+    renderAttachments();
+  }
+}
+function renderAttachments() {
+  const box = $("#attachments"); box.innerHTML = "";
+  for (const a of state.attachments) {
+    const c = el("span", "chip", (a.path ? "📄 " : "⏳ ") + a.name);
+    const x = el("button", null, "✕"); x.onclick = () => { state.attachments = state.attachments.filter((y) => y !== a); renderAttachments(); };
+    c.append(x); box.append(c);
+  }
+}
+
+// ---------- files panel ----------
+async function openFiles(abs) {
+  $("#files-panel").hidden = false;
+  const r = await (await fetch("/api/models")).json();
+  const ws = r.workspace;
+  let rel = "";
+  if (abs && abs.toLowerCase().startsWith(ws.toLowerCase())) rel = abs.slice(ws.length).replace(/^[\\/]/, "");
+  showDir(rel);
+}
+async function showDir(rel) {
+  state.filesPath = rel;
+  const r = await fetch(`/api/files?path=${encodeURIComponent(rel)}`);
+  if (!r.ok) return showDir("");
+  const d = await r.json();
+  const crumbs = $("#files-path"); crumbs.innerHTML = "";
+  const root = el("a", null, "Xyro Files"); root.onclick = () => showDir(""); crumbs.append(root);
+  let acc = "";
+  for (const part of (d.rel === "." ? [] : d.rel.split(/[\\/]/))) { acc = acc ? `${acc}/${part}` : part; const p = acc; crumbs.append(" / "); const a = el("a", null, part); a.onclick = () => showDir(p); crumbs.append(a); }
+  const list = $("#files-list"); list.innerHTML = "";
+  if (!d.items.length) list.append(el("div", "frow", "(empty)"));
+  for (const it of d.items) {
+    const row = el("div", "frow"); row.append(el("span", null, it.dir ? "📁" : IMG.test(it.name) ? "🖼️" : VID.test(it.name) ? "🎞️" : M3D.test(it.name) ? "🧊" : /\.zip$/i.test(it.name) ? "🗜️" : "📄"), el("span", null, it.name));
+    if (!it.dir) row.append(el("span", "size", fmtSize(it.size)));
+    row.onclick = () => it.dir ? showDir(it.rel) : $("#file-preview").replaceChildren(fileCard(it.path));
+    list.append(row);
+  }
+}
+const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`;
+
+// ---------- 3D viewer ----------
+async function view3D(box, url, name) {
+  const THREE = await import("three");
+  const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
+  const ext = name.split(".").pop().toLowerCase();
+  const loaders = { glb: "GLTFLoader", gltf: "GLTFLoader", obj: "OBJLoader", stl: "STLLoader", ply: "PLYLoader", fbx: "FBXLoader" };
+  const mod = await import(`three/addons/loaders/${loaders[ext]}.js`);
+  const loader = new mod[loaders[ext]]();
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(devicePixelRatio); renderer.outputColorSpace = THREE.SRGBColorSpace;
+  box.append(renderer.domElement);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x334, 2.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(3, 5, 4); scene.add(sun);
+  const controls = new OrbitControls(cam, renderer.domElement); controls.enableDamping = true; controls.autoRotate = true; controls.autoRotateSpeed = 1.5;
+  controls.addEventListener("start", () => (controls.autoRotate = false));
+  loader.load(url, (res) => {
+    let obj = res.scene || res;
+    if (res.isBufferGeometry) { res.computeVertexNormals(); obj = new THREE.Mesh(res, new THREE.MeshStandardMaterial({ color: 0xb8b8c8, vertexColors: !!res.attributes.color })); }
+    scene.add(obj);
+    const bb = new THREE.Box3().setFromObject(obj), size = bb.getSize(new THREE.Vector3()).length() || 1, c = bb.getCenter(new THREE.Vector3());
+    controls.target.copy(c); cam.position.copy(c).add(new THREE.Vector3(size * 0.6, size * 0.45, size * 0.8)); cam.near = size / 100; cam.far = size * 100; cam.updateProjectionMatrix();
+  }, undefined, (err) => box.replaceChildren(el("div", "error", `Could not show ${name}: ${err.message || err}`)));
+  const resize = () => { const w = box.clientWidth, h = box.clientHeight; renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+  new ResizeObserver(resize).observe(box); resize();
+  renderer.setAnimationLoop(() => { if (!box.isConnected) { renderer.setAnimationLoop(null); renderer.dispose(); return; } controls.update(); renderer.render(scene, cam); });
+}
+
+// ---------- wiring ----------
+function autosize() { const t = $("#input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 220) + "px"; }
+function syncPlan() { $("#plan-mode").parentElement.classList.toggle("on", $("#plan-mode").checked); }
+$("#input").addEventListener("input", autosize);
+$("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+$("#send").onclick = () => send();
+$("#stop").onclick = () => state.session && api(`/api/stop/${state.session}`, { method: "POST" });
+$("#new-chat").onclick = newChat;
+$("#attach").onclick = () => $("#file-input").click();
+$("#file-input").onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ""; };
+$("#open-files").onclick = () => openFiles();
+$("#close-files").onclick = () => { $("#files-panel").hidden = true; };
+$("#plan-mode").onchange = async () => { syncPlan(); if (state.session) await api(`/api/plan_mode/${state.session}`, { method: "POST", body: JSON.stringify({ on: $("#plan-mode").checked }) }); };
+$("#effort").value = localStorage.getItem("xyro.effort") || "medium";
+$("#effort").onchange = () => localStorage.setItem("xyro.effort", $("#effort").value);
+document.querySelectorAll(".suggestions button").forEach((b) => (b.onclick = () => send(b.textContent)));
+let dragDepth = 0;
+addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; $("#drop-overlay").hidden = false; });
+addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("#drop-overlay").hidden = true; } });
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => { e.preventDefault(); dragDepth = 0; $("#drop-overlay").hidden = true; if (e.dataTransfer.files.length) uploadFiles([...e.dataTransfer.files]); });
+addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) uploadFiles(fs); });
+
+await loadModels();
+await loadChats();
+if (state.session) openChat(state.session).catch(newChat);
+setInterval(refreshStatus, 5000);

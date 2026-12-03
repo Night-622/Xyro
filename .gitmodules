@@ -1,3 +1,6 @@
 [submodule "engine/third_party/llama.cpp"]
 	path = engine/third_party/llama.cpp
 	url = https://github.com/ggml-org/llama.cpp
+[submodule "engine/third_party/stable-diffusion.cpp"]
+	path = engine/third_party/stable-diffusion.cpp
+	url = https://github.com/leejet/stable-diffusion.cpp

@@ -10,8 +10,20 @@ to itself, and they only apply once you approve them.
 | **Xyro Mini** | `/mini` | Qwen3.6-35B-A3B (Q4) | fast everyday coding |
 | **Xyro** | `/xyro` | Qwen3.8-27B (Q4) | harder reasoning |
 | **Xyro Max** | `/max` | Qwen3.8-Flash-Next (Q2) | big, slow, deep questions |
+| **Xyro Ultra** | `/ultra` | MiMo-V2.6 Pro (Q2_K, 419 GB, on HDD) | huge overnight jobs, about 1–2 min per word |
 
-Status: **Phase 0, setup.** See [docs/design.md](docs/design.md) for the full plan.
+## Start it
+Double-click **`Start Xyro.bat`**. It opens http://127.0.0.1:8800 in your browser.
+
+What the site does:
+- **Pick a model** at the top: Mini, Xyro, Max or Ultra. Only one is in memory at a time; switching loads the new one.
+- **Effort** sets how long it thinks: Low (none), Medium (about 2k tokens), High (about 8k), Max (no limit).
+- **Plan mode:** Xyro only looks and plans, then asks you to approve the plan before it changes anything.
+- **Tools:** it reads, writes and edits any file type, makes folders, zips and unzips, searches, runs PowerShell commands, fetches and searches the web, keeps a to-do list, loads skills, and remembers facts.
+- **Media** (Xyro, Max and Ultra): it makes images (Z-Image), short videos (Wan 2.2) and 3D models (.glb, TripoSR). It can also see attached images, look at video frames and inspect 3D files. Images, videos and 3D models show right in the chat, and 3D models can be rotated.
+- **Approvals:** anything outside `Documents\Xyro Files`, every delete, every command and every new skill waits for your click.
+
+Status: the site works with Xyro Mini and Xyro today. Max and Ultra appear as soon as their downloads finish. See [docs/design.md](docs/design.md) for the full plan and [docs/benchmarks.md](docs/benchmarks.md) for speeds.
 
 ## Layout
 - `engine/`: Xyro Engine (C++). It decides where each part of the model lives (GPU, RAM or disk), switches models, and serves an OpenAI-style API on `127.0.0.1:8800`.
