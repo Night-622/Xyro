@@ -108,6 +108,8 @@ class ModelManager:
             a += ["--no-mmproj"]
         if spec.mtp:
             a += ["--spec-type", "draft-mtp"]
+            if spec.mtp_file and spec.mtp_file.is_file():
+                a += ["-md", str(spec.mtp_file)]
         if use_xyro:
             a += spec.engine_args
         return a

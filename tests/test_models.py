@@ -123,3 +123,28 @@ def test_mtp_models_use_multi_token_prediction(tmp_path):
     s.mtp = True
     a = args(tmp_path, s)
     assert a[a.index("--spec-type") + 1] == "draft-mtp"
+
+
+def test_a_separate_mtp_file_is_loaded_as_the_draft(tmp_path):
+    s = spec(tmp_path, "dense")
+    s.mtp = True
+    s.mtp_file = tmp_path / "mtp-head.gguf"
+    assert "-md" not in args(tmp_path, s)              # not downloaded: plain MTP flag only
+    s.mtp_file.write_bytes(b"GGUF")
+    a = args(tmp_path, s)
+    assert a[a.index("-md") + 1] == str(s.mtp_file) and "draft-mtp" in a
+
+
+def test_config_reads_the_mtp_file(tmp_path):
+    from xyro import config
+    toml = tmp_path / "x.toml"
+    toml.write_text(f"""workspace = '{(tmp_path / "ws").as_posix()}'
+[models.p]
+display = "P"
+command = "/p"
+file = 'C:/m.gguf'
+mtp = true
+mtp_file = 'C:/XyroModels/xyro/MTP/mtp.gguf'
+""", encoding="utf-8")
+    cfg = config.load(toml)
+    assert cfg.models["p"].mtp_file.as_posix().endswith("MTP/mtp.gguf")
