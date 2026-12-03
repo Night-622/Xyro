@@ -22,8 +22,12 @@ from pathlib import Path
 
 import httpx
 
-from .config import CUDA_BIN, LLAMA_BIN, Config, ModelSpec
+from .config import CUDA_BIN, LLAMA_BIN, ROOT, Config, ModelSpec
 from .progress import parse_load_event
+
+
+# Xyro Engine: llama-server plus Xyro's memory tiers (engine/, built by scripts/build_engine.ps1).
+XYRO_SERVER = ROOT / "engine" / "build" / "xyro" / "bin" / "Release" / "xyro-server.exe"
 
 
 class ModelError(RuntimeError):
@@ -76,8 +80,9 @@ class ModelManager:
         model_file = spec.main_file()
         if model_file is None:
             raise ModelError(f"{spec.display} isn't downloaded yet ({spec.file}).")
+        use_xyro = spec.engine == "xyro" and XYRO_SERVER.is_file()   # else plain llama-server
         a = [
-            str(LLAMA_BIN / "llama-server.exe"),
+            str(XYRO_SERVER if use_xyro else LLAMA_BIN / "llama-server.exe"),
             "-m", str(model_file),
             "--host", "127.0.0.1", "--port", str(self.cfg.backend_port),
             "-c", str(effective_ctx(spec)),
@@ -101,6 +106,8 @@ class ModelManager:
             a += ["--mmproj", str(spec.vision)]
         else:
             a += ["--no-mmproj"]
+        if use_xyro:
+            a += spec.engine_args
         return a
 
     async def ensure(self, model_id: str) -> None:

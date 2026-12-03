@@ -94,3 +94,24 @@ def test_restore_only_on_the_first_request(tmp_path, monkeypatch):
     assert asyncio.run(mgr.restore_prompt("k.bin")) is False      # nothing saved yet
     (mgr.cache_dir / "k.bin").write_bytes(b"x")                    # saved after that first request
     assert asyncio.run(mgr.restore_prompt("k.bin")) is False      # the slot is already warm: don't reload
+
+
+# --- Xyro Engine ------------------------------------------------------------------------------------
+def test_xyro_engine_models_start_xyro_server_with_their_arguments(tmp_path, monkeypatch):
+    import xyro.models as models_mod
+    exe = tmp_path / "xyro-server.exe"
+    exe.write_bytes(b"MZ")
+    monkeypatch.setattr(models_mod, "XYRO_SERVER", exe)
+    s = spec(tmp_path, "moe-streamed", placement="fit")
+    s.engine, s.engine_args = "xyro", ["-ngl", "0", "-ot", "blk=XYRO_PINNED"]
+    a = args(tmp_path, s)
+    assert a[0] == str(exe) and a[-4:] == ["-ngl", "0", "-ot", "blk=XYRO_PINNED"]
+
+
+def test_missing_xyro_server_falls_back_to_llama_server(tmp_path, monkeypatch):
+    import xyro.models as models_mod
+    monkeypatch.setattr(models_mod, "XYRO_SERVER", tmp_path / "not-built.exe")
+    s = spec(tmp_path, "moe-streamed", placement="fit")
+    s.engine, s.engine_args = "xyro", ["-ngl", "0", "-ot", "blk=XYRO_PINNED"]
+    a = args(tmp_path, s)
+    assert a[0].endswith("llama-server.exe") and "XYRO_PINNED" not in " ".join(a)

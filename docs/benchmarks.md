@@ -80,3 +80,18 @@ Why Ultra is still slow: **RAM**. Its dense weights (attention) are 21 GiB and a
 token. With 32 GB of RAM, Windows keeps evicting them (0.1 GB free while running) and reads them back
 from E: at about 2.3 GB/s, roughly 9 s of each 11 s token. With 96 GB of RAM they would stay in
 memory, leaving mainly the about 7 GB of experts per token to read: an estimated 2–4 s per token.
+
+## Xyro Engine: Ultra with pinned dense weights (2026-12-03)
+
+`xyro-server` (llama-server plus Xyro's XYRO_PINNED memory type) with Ultra's dense weights (attention,
+norms, router, shared layers, output: about 21 GiB) locked in RAM and the experts left in the file mapping
+(`-ngl 0 -ot exps=CPU,blk\.\d+\.=XYRO_PINNED,output\.weight=XYRO_PINNED`, `-ub 4096`, 16 threads):
+
+| | llama-server (before) | **Xyro engine** |
+|---|---|---|
+| Load | 75 s | 90 s |
+| Reading a 4.2k-token prompt | 5.5 tok/s (13 min) | 6.1 tok/s (11.5 min) |
+| **Writing** | **11.2 s per word** | **4.1 s per word (2.7x faster)** |
+
+The dense weights no longer leave RAM. What remains is mostly reading about 7 GB of experts per word
+from E:, which the next engine step (pinning the most-used experts, prefetching the next ones) targets.

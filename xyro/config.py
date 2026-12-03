@@ -33,6 +33,8 @@ class ModelSpec:
     placement: str = "experts-in-ram"
     ubatch: int | None = None    # prompt batch size (-b/-ub); bigger = fewer passes over streamed experts
     threads: int = 8             # CPU threads; 8 = the P-cores
+    engine: str = "llama"        # "xyro": run with Xyro Engine (xyro-server) when it is built
+    engine_args: list[str] = field(default_factory=list)   # extra arguments for xyro-server only
 
     def main_file(self) -> Path | None:
         """The GGUF to load: the file itself, or the first shard of a split model."""
@@ -104,6 +106,8 @@ def load() -> Config:
             placement=m.get("placement", "experts-in-ram"),
             ubatch=int(m["ubatch"]) if m.get("ubatch") else None,
             threads=int(m.get("threads", 8)),
+            engine=str(m.get("engine", "llama")),
+            engine_args=[str(x) for x in m.get("engine_args", [])],
         )
     cfg.workspace.mkdir(parents=True, exist_ok=True)
     return cfg

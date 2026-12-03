@@ -62,6 +62,9 @@ kind    = "moe-streamed"     # 1.02T total, 8 of 384 experts per token, experts 
 placement = "fit"            # its dense weights alone are 21 GiB, so llama.cpp --fit picks what goes on the GPU
 ubatch  = 4096               # one pass over the experts for a whole prompt
 threads = 16
+# Xyro Engine: dense weights (21 GiB) locked in RAM, experts from the file mapping: 4.1 s/word vs 11.2
+engine  = "xyro"
+engine_args = ["-ngl", "0", "-ot", 'exps=CPU,blk\.\d+\.=XYRO_PINNED,output\.weight=XYRO_PINNED']
 role    = "huge, overnight jobs"
 ctx     = 8192
 media   = true
