@@ -34,8 +34,8 @@ function renderModels(status = {}) {
 }
 function updateHint() {
   const m = state.models.find((x) => x.id === state.model); if (!m) return;
-  const slow = m.id === "xyro-ultra" ? "Ultra reads from the hard drive: expect 1-2 minutes per word. Best for overnight jobs." :
-               m.id === "xyro-max" ? "Max streams from disk: slow but deep." : "";
+  const slow = m.id === "xyro-ultra" ? "Ultra is huge: about 1 minute to load, minutes to read your message, then about 11 s per word. Best for big jobs you can leave running." :
+               m.id === "xyro-max" ? "Max streams from disk: slower, but deep." : "";
   $("#hint").textContent = [slow, m.media ? "Can make images, video and 3D." : "", m.vision ? "Can see images." : ""].filter(Boolean).join("  ");
 }
 

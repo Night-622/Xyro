@@ -5,12 +5,12 @@ which keeps model weights in layers: GPU first, then RAM, then disk. It also has
 Claude-style skills and works with VS Code and Roblox Studio. It can propose changes
 to itself, and they only apply once you approve them.
 
-| Model | Command | Based on | Use it for |
-|-------|---------|----------|------------|
-| **Xyro Mini** | `/mini` | Qwen3.6-35B-A3B (Q4) | fast everyday coding |
-| **Xyro** | `/xyro` | Qwen3.8-27B (Q4) | harder reasoning |
-| **Xyro Max** | `/max` | Qwen3.8-Flash-Next (Q2) | big, slow, deep questions |
-| **Xyro Ultra** | `/ultra` | MiMo-V2.6 Pro (Q2_K, 419 GB, on HDD) | huge overnight jobs, about 1–2 min per word |
+| Model | Command | Based on | Writing speed | Use it for |
+|-------|---------|----------|---------------|------------|
+| **Xyro Mini** | `/mini` | Qwen3.6-35B-A3B (Q4) | about 50 tok/s | fast everyday coding |
+| **Xyro** | `/xyro` | Qwen3.8-27B (Q4), sees images | about 4 tok/s | harder reasoning, images, video, 3D |
+| **Xyro Max** | `/max` | Qwen3.8-Flash-Next (Q2), sees images | about 11 tok/s | big, deep questions |
+| **Xyro Ultra** | `/ultra` | MiMo-V2.6 Pro (Q2_K, 419 GB, on the E: NVMe) | about 11 s per token | the biggest jobs; give it time |
 
 ## Start it
 Double-click **`Start Xyro.bat`**. It opens http://127.0.0.1:8800 in your browser.
@@ -21,9 +21,35 @@ What the site does:
 - **Plan mode:** Xyro only looks and plans, then asks you to approve the plan before it changes anything.
 - **Tools:** it reads, writes and edits any file type, makes folders, zips and unzips, searches, runs PowerShell commands, fetches and searches the web, keeps a to-do list, loads skills, and remembers facts.
 - **Media** (Xyro, Max and Ultra): it makes images (Z-Image), short videos (Wan 2.2) and 3D models (.glb, TripoSR). It can also see attached images, look at video frames and inspect 3D files. Images, videos and 3D models show right in the chat, and 3D models can be rotated.
-- **Approvals:** anything outside `Documents\Xyro Files`, every delete, every command and every new skill waits for your click.
+- **Live progress:** loading %, "reading your message" % with time left, and writing speed, all straight from the model server, with a heartbeat so it never looks frozen.
+- **Saved instructions:** each model reads its long instructions once and saves them to disk, so new chats start fast.
+- **Questions:** Xyro can stop and ask you something with clickable choices.
+- **Helpers:** Xyro can hand a side task (searching, reading lots of files) to a helper with a fresh memory.
+- **Background commands:** long builds or servers run in the background while Xyro checks on them.
+- **Screenshots:** Xyro can screenshot a web page or a local .html file (headless Edge) and look at it.
+- **Undo:** every reply that changed files gets an **Undo these changes** button.
+- **Long chats shrink themselves** into a summary when they fill up (or type `/compact`).
+- **Approvals:** anything outside `Documents\Xyro Files` (or the chat's project folder), every delete, every command, every MCP call and every new skill waits for your click. Xyro's own folder and its private data can never be changed by its file tools.
 
-Status: all four models are downloaded and appear in the site. Mini, Xyro and Max are tested end to end; see the benchmarks for Ultra. The colibri-style tier engine, the VS Code extension, the Roblox Studio plugin and approved self-edits are the next phases. See [docs/design.md](docs/design.md) for the full plan and [docs/benchmarks.md](docs/benchmarks.md) for speeds.
+### Slash commands
+Type `/help` in the message box. `/mini` `/xyro` `/max` `/ultra` switch model, `/plan` toggles Plan mode,
+`/effort high` sets effort, `/compact` shrinks the chat, `/clear` starts a new one, `/undo` undoes the last
+file changes, `/skills` lists skills, `/<skill-name> <message>` uses a skill.
+
+### Project folders and XYRO.md
+`/project C:\Games\My Obby` points a chat at a folder: relative paths mean that folder and Xyro can change
+files there without asking. If the folder has a `XYRO.md` (or a `CLAUDE.md`, the same idea as in Claude Code),
+Xyro follows it. Personal Claude Code skills in `%USERPROFILE%\.claude\skills` are read too.
+
+### Xyro improving itself
+Xyro can propose a change to its own code, skills or settings (`propose_change`). You see the exact diff and
+click Approve; then the tests run and the change is saved to git as `Xyro self-edit: …`, or undone if a test
+fails. **Roll back last self-edit** in the sidebar undoes the newest one, and **Restart Xyro** loads new code.
+Xyro can't change its approval rules, and changes too long to show in full are refused.
+
+Status: all four models run, with the fastest measured settings for this PC (see
+[docs/benchmarks.md](docs/benchmarks.md)). Next: API keys so other apps can use the full Xyro, an easier-to-navigate
+site, then the VS Code extension and the Roblox Studio plugin. See [docs/design.md](docs/design.md) for the full plan.
 
 ## MCP servers (same format as Claude)
 Add servers to `config/mcp.json` exactly as you would for Claude Code or Claude Desktop, then restart Xyro:
