@@ -110,16 +110,78 @@ async def skills():
     return [{"name": k["name"], "description": k["description"]} for k in list_skills()]
 
 
+def _chat_files(limit: int = 300):
+    """Saved chats, newest first, as (file, data)."""
+    for f in sorted(RUNNER.chats.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]:
+        try:
+            yield f, json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+
+
 @app.get("/api/sessions")
 async def sessions():
-    out = []
-    for f in sorted(CHATS.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:100]:
-        try:
-            d = json.loads(f.read_text(encoding="utf-8"))
-            out.append({"id": d["id"], "title": d.get("title", "Chat"), "updated": f.stat().st_mtime})
-        except (OSError, json.JSONDecodeError, KeyError):
-            continue
-    return out
+    return [{"id": d["id"], "title": d.get("title", "Chat"), "updated": f.stat().st_mtime,
+             "pinned": bool(d.get("pinned")), "source": d.get("source", "site")}
+            for f, d in _chat_files() if "id" in d]
+
+
+@app.patch("/api/session/{sid}")
+async def update_session(sid: str, request: Request):
+    """Rename or pin a chat. An empty title is ignored."""
+    check(request)
+    body = await request.json()
+    s = session(sid)
+    title = " ".join(str(body.get("title", "")).split())[:80]
+    if title:
+        s["title"] = title
+    if "pinned" in body:
+        s["pinned"] = bool(body["pinned"])
+    save(s)
+    return {"id": sid, "title": s["title"], "pinned": bool(s.get("pinned"))}
+
+
+def _message_text(m: dict) -> str:
+    c = m.get("content")
+    return c if isinstance(c, str) else " ".join(p.get("text", "") for p in (c or []) if isinstance(p, dict))
+
+
+@app.get("/api/search")
+async def search(request: Request, q: str = ""):
+    """Chats whose title or messages contain `q` (plain text, any case), newest first."""
+    check(request)
+    needle = q.strip().lower()
+    if not needle:
+        return []
+    hits = []
+    for f, d in _chat_files(1000):
+        texts = [d.get("title", "")] + [_message_text(m) for m in d.get("messages", []) if isinstance(m, dict)]
+        for t in texts:
+            i = t.lower().find(needle)
+            if i >= 0:
+                snippet = ("…" if i > 60 else "") + " ".join(t[max(0, i - 60):i + len(needle) + 60].split())
+                hits.append({"id": d.get("id"), "title": d.get("title", "Chat"), "snippet": snippet,
+                             "updated": f.stat().st_mtime})
+                break
+        if len(hits) >= 30:
+            break
+    return hits
+
+
+def _open_in_explorer(folder: Path) -> None:
+    subprocess.Popen(["explorer.exe", str(folder)])
+
+
+@app.post("/api/reveal")
+async def reveal(request: Request):
+    """Open a folder inside Xyro Files in Windows Explorer."""
+    check(request)
+    p = Path(str((await request.json()).get("path", ""))).resolve()
+    folder = p if p.is_dir() else p.parent
+    if not _inside(folder, CFG.workspace) or _inside(folder, CFG.workspace / ".xyro") or not folder.is_dir():
+        raise HTTPException(404)
+    _open_in_explorer(folder)
+    return {"ok": True}
 
 
 @app.get("/api/session/{sid}")
@@ -132,8 +194,9 @@ async def get_session(sid: str):
 @app.delete("/api/session/{sid}")
 async def delete_session(sid: str, request: Request):
     check(request)
+    session(sid)                       # validates the id (it becomes a file name)
     SESSIONS.pop(sid, None)
-    (CHATS / f"{sid}.json").unlink(missing_ok=True)
+    (RUNNER.chats / f"{sid}.json").unlink(missing_ok=True)
     return {"ok": True}
 
 
