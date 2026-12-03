@@ -22,7 +22,7 @@ def stable_prompt(cfg: Config, model_id: str, plan_mode: bool) -> str:
     names = ", ".join(f"{m.display} ({m.command})" for m in cfg.models.values())
     media = ("You can make images, short videos and 3D models, look at video frames and inspect 3D files "
              "with your media tools." if spec.media else
-             "You cannot make images, video or 3D. If asked, suggest switching to Xyro, Xyro Max or Xyro Ultra.")
+             "You cannot make images, video or 3D. If asked, suggest switching to Xyro Pro, Xyro Max or Xyro Ultra.")
     vision = ("You can see images the user attaches or that tools return." if spec.vision and spec.vision.is_file()
               else "You cannot see images in this model; say so if the user sends one.")
     plan = ""

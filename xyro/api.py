@@ -24,6 +24,8 @@ from .progress import with_heartbeats
 from .prompt import chat_context
 from .runner import TRUSTED_KINDS, Runner, busy_conflict
 
+# Model ids from before the rename (2026-12-03) keep working.
+ALIASES = {"xyro-mini": "xyro"}
 EFFORTS = {"none": "low", "minimal": "low", "low": "low", "medium": "medium", "high": "high", "max": "max"}
 Proxy = Callable[[str, dict], Awaitable[dict | AsyncIterator[bytes]]]
 
@@ -84,6 +86,8 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
             return unauthorized()
         body = await request.json()
         model_id = body.get("model") or cfg.default_model
+        if model_id not in cfg.models:
+            model_id = ALIASES.get(model_id, model_id)
         if not available(model_id):
             return _err(404, f"Model {model_id!r} isn't available.", "invalid_request_error", "model_not_found")
         s, error = own_session(body.get("session_id"), key)
@@ -155,6 +159,8 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
             return unauthorized()
         body = await request.json()
         model_id = body.get("model") or cfg.default_model
+        if model_id not in cfg.models:
+            model_id = ALIASES.get(model_id, model_id)
         if not available(model_id):
             return _err(404, f"The model {model_id!r} does not exist here. Use one of: "
                         + ", ".join(m.id for m in cfg.models.values() if m.available()),

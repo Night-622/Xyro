@@ -11,10 +11,12 @@ test("plain text is not a command", () => {
   assert.equal(p(""), null);
 });
 test("model switches", () => {
-  assert.deepEqual(p("/mini"), { action: "model", arg: "xyro-mini", rest: "" });
+  assert.deepEqual(p("/nano"), { action: "model", arg: "xyro-nano", rest: "" });
   assert.deepEqual(p("/xyro"), { action: "model", arg: "xyro", rest: "" });
+  assert.deepEqual(p("/pro"), { action: "model", arg: "xyro-pro", rest: "" });
   assert.deepEqual(p("/max  explain this"), { action: "model", arg: "xyro-max", rest: "explain this" });
   assert.deepEqual(p("/ultra"), { action: "model", arg: "xyro-ultra", rest: "" });
+  assert.deepEqual(p("/mini"), { action: "model", arg: "xyro", rest: "" });      // the old name still works
 });
 test("plan, compact, clear, undo, skills, help", () => {
   for (const a of ["plan", "compact", "clear", "undo", "skills", "help"]) assert.equal(p("/" + a).action, a);
@@ -34,5 +36,5 @@ test("unknown commands", () => {
   assert.deepEqual(p("/frobnicate x"), { action: "unknown", arg: "frobnicate", rest: "x" });
 });
 test("help text lists every command", () => {
-  for (const c of ["/mini", "/plan", "/effort", "/compact", "/clear", "/project", "/undo", "/skills", "/help"]) assert.ok(SLASH_HELP.includes(c));
+  for (const c of ["/nano", "/pro", "/plan", "/effort", "/compact", "/clear", "/project", "/undo", "/skills", "/help"]) assert.ok(SLASH_HELP.includes(c));
 });

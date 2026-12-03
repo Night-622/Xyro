@@ -35,6 +35,7 @@ class ModelSpec:
     threads: int = 8             # CPU threads; 8 = the P-cores
     engine: str = "llama"        # "xyro": run with Xyro Engine (xyro-server) when it is built
     engine_args: list[str] = field(default_factory=list)   # extra arguments for xyro-server only
+    mtp: bool = False            # the model file has multi-token-prediction layers: use them to write faster
 
     def main_file(self) -> Path | None:
         """The GGUF to load: the file itself, or the first shard of a split model."""
@@ -75,7 +76,7 @@ class Config:
     cpu_threads: int = 16
     workspace: Path = Path.home() / "Documents" / "Xyro Files"
     models: dict[str, ModelSpec] = field(default_factory=dict)
-    default_model: str = "xyro-mini"
+    default_model: str = "xyro"
 
 
 def load() -> Config:
@@ -88,7 +89,7 @@ def load() -> Config:
         vram_gb=float(hw.get("vram_gb", 8)),
         ram_gb=float(hw.get("ram_gb", 32)),
         cpu_threads=int(hw.get("cpu_threads", 16)),
-        default_model=raw.get("default_model", "xyro-mini"),
+        default_model=raw.get("default_model", "xyro"),
     )
     if "workspace" in raw:
         cfg.workspace = Path(os.path.expandvars(raw["workspace"]))
@@ -108,6 +109,7 @@ def load() -> Config:
             threads=int(m.get("threads", 8)),
             engine=str(m.get("engine", "llama")),
             engine_args=[str(x) for x in m.get("engine_args", [])],
+            mtp=bool(m.get("mtp", False)),
         )
     cfg.workspace.mkdir(parents=True, exist_ok=True)
     return cfg

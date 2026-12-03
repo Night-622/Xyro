@@ -1,7 +1,7 @@
 # Xyro configuration: hardware limits and models for this PC.
 # Top-level keys must stay ABOVE the first [table] header (TOML rule).
 
-default_model = "xyro-mini"
+default_model = "xyro"
 # Where Xyro saves what it makes. It can write anywhere else only after you approve.
 workspace = '%USERPROFILE%\Documents\Xyro Files'
 
@@ -18,9 +18,22 @@ host         = "127.0.0.1"
 port         = 8800          # the Xyro site
 backend_port = 8801          # the model server behind it
 
-[models.xyro-mini]
-display = "Xyro Mini"
-command = "/mini"
+# Names since 2026-12-03: Nano (new), Xyro (was Mini), Pro (was Xyro), Max, Ultra.
+[models.xyro-nano]
+display = "Xyro Nano"
+command = "/nano"
+file    = 'C:\XyroModels\xyro-nano\Qwen3.5-4B-UD-Q4_K_XL.gguf'
+vision  = 'C:\XyroModels\xyro-nano\mmproj-F16.gguf'
+kind    = "dense"            # 4B, all on the GPU
+mtp     = true               # multi-token prediction layers: writes faster
+ubatch  = 2048
+threads = 16
+role    = "fastest, quick tasks"
+ctx     = 32768
+
+[models.xyro]
+display = "Xyro"
+command = "/xyro"
 file    = 'C:\XyroModels\xyro-mini\Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf'
 kind    = "moe"              # 35B total, about 3B active
 placement = "fit"            # measured fastest (2026-12-03 sweep): 50 tok/s writing, 410 tok/s reading
@@ -29,15 +42,15 @@ threads = 16
 role    = "fast, everyday"
 ctx     = 32768
 
-[models.xyro]
-display = "Xyro"
-command = "/xyro"
+[models.xyro-pro]
+display = "Xyro Pro"
+command = "/pro"
 file    = 'C:\XyroModels\xyro\Qwen3.8-27B-UD-Q4_K_XL.gguf'
 vision  = 'C:\XyroModels\xyro\mmproj-F16.gguf'
 kind    = "dense"            # 27B dense
 ubatch  = 2048               # measured fastest: 3.9 tok/s writing, 363 tok/s reading
 threads = 16
-role    = "main smart model"
+role    = "sharpest reasoning, images, video, 3D"
 ctx     = 16384
 media   = true
 

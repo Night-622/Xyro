@@ -115,3 +115,11 @@ def test_missing_xyro_server_falls_back_to_llama_server(tmp_path, monkeypatch):
     s.engine, s.engine_args = "xyro", ["-ngl", "0", "-ot", "blk=XYRO_PINNED"]
     a = args(tmp_path, s)
     assert a[0].endswith("llama-server.exe") and "XYRO_PINNED" not in " ".join(a)
+
+
+def test_mtp_models_use_multi_token_prediction(tmp_path):
+    s = spec(tmp_path, "moe")
+    assert "--spec-type" not in args(tmp_path, s)
+    s.mtp = True
+    a = args(tmp_path, s)
+    assert a[a.index("--spec-type") + 1] == "draft-mtp"

@@ -195,3 +195,18 @@ def test_file_endpoints_need_the_site_token(tmp_path, monkeypatch):
         assert client.get("/file", params={"path": str(sibling), "t": srv.TOKEN}).status_code == 404
     finally:
         f.unlink(missing_ok=True)
+
+
+def test_old_model_id_still_works(tmp_path):
+    cfg = Config(workspace=tmp_path / "ws")
+    gguf = tmp_path / "m.gguf"
+    gguf.write_bytes(b"GGUF")
+    cfg.models["xyro"] = ModelSpec(id="xyro", display="Xyro", command="/xyro", file=gguf, kind="moe", role="", ctx=4096)
+    agent = FakeAgent()
+    keys = KeyStore(tmp_path / "keys.json")
+    app = FastAPI()
+    app.include_router(make_router(Runner(cfg, models=None, agent=agent), keys, cfg))
+    _, plain = keys.create("old app")
+    r = TestClient(app).post("/v1/chat/completions", headers=auth(plain), json={
+        "model": "xyro-mini", "messages": [{"role": "user", "content": "hi"}]})
+    assert r.status_code == 200 and agent.calls == ["xyro"]

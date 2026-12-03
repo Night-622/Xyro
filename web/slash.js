@@ -1,11 +1,11 @@
 // Slash commands typed in the message box, Claude Code style.
-const MODELS = { mini: "xyro-mini", xyro: "xyro", max: "xyro-max", ultra: "xyro-ultra" };
+const MODELS = { nano: "xyro-nano", xyro: "xyro", pro: "xyro-pro", max: "xyro-max", ultra: "xyro-ultra", mini: "xyro" };
 const SIMPLE = ["plan", "compact", "clear", "undo", "skills", "help"];
 const EFFORTS = ["low", "medium", "high", "max"];
 
 export const SLASH_HELP = [
   "**Commands**",
-  "- `/mini` `/xyro` `/max` `/ultra` — switch model (add a message after it to send one)",
+  "- `/nano` `/xyro` `/pro` `/max` `/ultra` — switch model (add a message after it to send one)",
   "- `/plan` — turn Plan mode on or off",
   "- `/effort low|medium|high|max` — how long it thinks",
   "- `/compact` — shrink this chat into a summary",

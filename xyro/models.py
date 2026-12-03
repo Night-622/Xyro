@@ -106,6 +106,8 @@ class ModelManager:
             a += ["--mmproj", str(spec.vision)]
         else:
             a += ["--no-mmproj"]
+        if spec.mtp:
+            a += ["--spec-type", "draft-mtp"]
         if use_xyro:
             a += spec.engine_args
         return a

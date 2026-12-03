@@ -4,7 +4,7 @@ Xyro serves an API on the same address as the site, **`http://127.0.0.1:8800/v1`
 this PC. Create a key on the site (**🔑 API keys** in the sidebar). It's shown once, so copy it then.
 Send it as `Authorization: Bearer xyro_…` (or `x-api-key: xyro_…`).
 
-Model names: `xyro-mini`, `xyro`, `xyro-max`, `xyro-ultra` (`GET /v1/models` lists the ones available).
+Model names: `xyro-nano`, `xyro`, `xyro-pro`, `xyro-max`, `xyro-ultra` (the old `xyro-mini` still works and means `xyro`) (`GET /v1/models` lists the ones available).
 Only one model fits in memory: if another chat is using a different model (or the same chat is still
 answering), the OpenAI endpoint answers `409 model_busy` and the native stream sends a `busy` event.
 
@@ -34,7 +34,7 @@ from openai import OpenAI   # pip install openai
 
 client = OpenAI(base_url="http://127.0.0.1:8800/v1", api_key="xyro_...")
 r = client.chat.completions.create(
-    model="xyro-mini",
+    model="xyro",
     messages=[{"role": "user", "content": "Make a Luau script that spawns a part every 2 seconds."}],
 )
 print(r.choices[0].message.content)
@@ -43,11 +43,11 @@ print(r.choices[0].message.content)
 ```bash
 curl http://127.0.0.1:8800/v1/chat/completions \
   -H "Authorization: Bearer xyro_..." -H "Content-Type: application/json" \
-  -d '{"model": "xyro-mini", "messages": [{"role": "user", "content": "Hi!"}]}'
+  -d '{"model": "xyro", "messages": [{"role": "user", "content": "Hi!"}]}'
 ```
 
 **VS Code (Continue, Cline and similar):** choose an "OpenAI-compatible" provider, base URL
-`http://127.0.0.1:8800/v1`, your key, model `xyro-mini`.
+`http://127.0.0.1:8800/v1`, your key, model `xyro`.
 
 ## 2. Native Xyro stream (progress, questions, sessions)
 
@@ -55,7 +55,7 @@ curl http://127.0.0.1:8800/v1/chat/completions \
 `loading`, `reading`, `speed`, `text`, `thinking`, `tool_start`, `tool_end`, `question`, `approval`,
 `approval_auto`, `heartbeat`, `checkpoint`, `done`.
 
-Body: `{"message": "...", "model": "xyro-mini", "session_id": "my-chat", "effort": "medium",
+Body: `{"message": "...", "model": "xyro", "session_id": "my-chat", "effort": "medium",
 "plan_mode": false, "project": "C:/Games/My Obby"}`. Everything except `message` is optional. Reusing a
 `session_id` continues that chat; chats belong to the key that started them. A `project` folder sets where
 relative paths go; writing there still follows the key's policy (only folders you choose on the site
@@ -97,7 +97,7 @@ local function askXyro(prompt)
 			["Authorization"] = "Bearer xyro_...",
 		},
 		Body = HttpService:JSONEncode({
-			model = "xyro-mini",
+			model = "xyro",
 			messages = { { role = "user", content = prompt } },
 		}),
 	})
