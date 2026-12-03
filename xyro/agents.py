@@ -106,7 +106,7 @@ def list_agents() -> list[dict]:
                 continue
             if a["name"] not in seen:
                 seen.add(a["name"])
-                out.append(a)
+                out.append({**a, "source": "xyro" if folder == AGENTS_DIR else "claude"})
     return out
 
 

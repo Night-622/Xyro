@@ -367,3 +367,19 @@ def test_runner_claim_model(tmp_path):
     r.active["a"] = "xyro-nano"                       # a's subagent is on Nano; b started on it too
     r.active["b"] = "xyro-nano"
     assert r.claim_model("a", "xyro", force=True) and r.active["a"] == "xyro"   # back to its own model
+
+
+# --- the site: GET /api/agents ------------------------------------------------------------
+def test_api_agents_needs_the_token_and_lists_agents(dirs):
+    from fastapi.testclient import TestClient
+    import xyro.server as srv
+    own, claude = dirs
+    write(own, "finder", "---\nname: finder\ndescription: Finds files\ntools: read_file\nmodel: nano\n---\nbody")
+    write(claude, "critic", "---\nname: critic\ndescription: Reviews things\n---\nbody")
+    client = TestClient(srv.app, base_url="http://127.0.0.1")   # no "with": startup would stop model servers
+    assert client.get("/api/agents").status_code == 403
+    got = client.get("/api/agents", headers={"x-xyro-token": srv.TOKEN}).json()
+    assert got == [{"name": "finder", "description": "Finds files", "model": "nano", "tools": ["read_file"],
+                    "source": "xyro"},
+                   {"name": "critic", "description": "Reviews things", "model": "inherit", "tools": None,
+                    "source": "claude"}]
