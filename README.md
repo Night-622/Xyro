@@ -7,8 +7,8 @@ to itself, and they only apply once you approve them.
 
 | Model | Command | Based on | Writing speed | Use it for |
 |-------|---------|----------|---------------|------------|
-| **Xyro Nano** | `/nano` | Qwen3.5-4B MTP (Q4), all on the GPU, sees images | measured after download | quick tasks, fastest |
-| **Xyro** | `/xyro` | Qwen3.6-35B-A3B (Q4) | about 50 tok/s | fast everyday coding (was "Xyro Mini") |
+| **Xyro Nano** | `/nano` | Qwen3.5-4B MTP (Q4), all on the GPU, sees images | about 106 tok/s | quick tasks, fastest |
+| **Xyro** | `/xyro` | Qwen3.6-35B-A3B (Q4), sees images | about 50 tok/s | everyday coding; images, video, simple 3D (was "Xyro Mini") |
 | **Xyro Pro** | `/pro` | Qwen3.8-27B (Q4), sees images | about 4 tok/s | sharpest reasoning, images, video, 3D (was "Xyro") |
 | **Xyro Max** | `/max` | Qwen3.8-Flash-Next (Q2), sees images | about 11 tok/s | big, deep questions |
 | **Xyro Ultra** | `/ultra` | MiMo-V2.6 Pro (Q2_K, 419 GB, on the E: NVMe), on Xyro Engine | about 4 s per token | the biggest jobs; give it time |
@@ -21,7 +21,7 @@ What the site does:
 - **Effort** sets how long it thinks: Low (none), Medium (about 2k tokens), High (about 8k), Max (no limit).
 - **Plan mode:** Xyro only looks and plans, then asks you to approve the plan before it changes anything.
 - **Tools:** it reads, writes and edits any file type, makes folders, zips and unzips, searches, runs PowerShell commands, fetches and searches the web, keeps a to-do list, loads skills, and remembers facts.
-- **Media** (Xyro Pro, Max and Ultra): it makes images (Z-Image), short videos (Wan 2.2) and 3D models (.glb, TripoSR). It can also see attached images, look at video frames and inspect 3D files. Images, videos and 3D models show right in the chat, and 3D models can be rotated.
+- **Media** (Xyro, Pro, Max and Ultra): it makes images (Z-Image), short videos (Wan 2.2) and 3D models (.glb, TripoSR). It can also see attached images, look at video frames and inspect 3D files. Images, videos and 3D models show right in the chat, and 3D models can be rotated.
 - **Live progress:** loading %, "reading your message" % with time left, and writing speed, all straight from the model server, with a heartbeat so it never looks frozen.
 - **Saved instructions:** each model reads its long instructions once and saves them to disk, so new chats start fast.
 - **Questions:** Xyro can stop and ask you something with clickable choices.

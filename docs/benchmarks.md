@@ -95,3 +95,13 @@ norms, router, shared layers, output: about 21 GiB) locked in RAM and the expert
 
 The dense weights no longer leave RAM. What remains is mostly reading about 7 GB of experts per word
 from E:, which the next engine step (pinning the most-used experts, prefetching the next ones) targets.
+
+## Xyro Nano (Qwen3.5-4B MTP, all on the GPU) (2026-12-03)
+
+| Setting | Load | Reading (3.7k-token prompt) | Writing |
+|---|---|---|---|
+| **MTP on** (kept) | 12 s | 2,380 tok/s | **106 tok/s** (MTP guesses accepted 36% of the time) |
+| MTP off | 4 s | 3,247 tok/s | 97 tok/s |
+
+MTP writes 9% faster and reads 27% slower; writing is what you feel, and saved instructions make most
+prompt reading unnecessary, so MTP stays on. Nano writes about twice as fast as Xyro (50 tok/s).

@@ -35,12 +35,14 @@ ctx     = 32768
 display = "Xyro"
 command = "/xyro"
 file    = 'C:\XyroModels\xyro-mini\Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf'
+vision  = 'C:\XyroModels\xyro-mini\mmproj-F16.gguf'
 kind    = "moe"              # 35B total, about 3B active
 placement = "fit"            # measured fastest (2026-12-03 sweep): 50 tok/s writing, 410 tok/s reading
 ubatch  = 2048
 threads = 16
-role    = "fast, everyday"
+role    = "fast, everyday; images, video, 3D"
 ctx     = 32768
+media   = true               # makes images, short videos and simple 3D models
 
 [models.xyro-pro]
 display = "Xyro Pro"
