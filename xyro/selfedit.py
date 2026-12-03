@@ -21,7 +21,8 @@ from .config import ROOT
 from .tools.base import ToolContext, ToolResult
 
 ALLOWED_DIRS = ("xyro", "web", "skills", "config", "scripts", "tests")
-PROTECTED_FILES = {"xyro/selfedit.py", "xyro/tools/base.py"}
+PROTECTED_FILES = {"xyro/selfedit.py", "xyro/tools/base.py"}   # compared in lower case (NTFS ignores case)
+MAX_DIFF = 60_000  # characters: a bigger change can't be shown in full on the approval card
 BLOCK_START, BLOCK_END = "# --- approvals (protected) ---", "# --- end approvals ---"
 PREFIX = "Xyro self-edit: "
 
@@ -39,9 +40,11 @@ def check_change(rel_path: str, old: str | None, new: str) -> str | None:
     p = PurePosixPath(rel_path.replace("\\", "/"))
     if p.is_absolute() or ":" in rel_path or ".." in p.parts or not p.parts:
         return f"{rel_path}: use a path inside Xyro's folder, like xyro/agent.py"
-    if p.parts[0] not in ALLOWED_DIRS:
+    if any(part != part.rstrip(". ") or "~" in part for part in p.parts):
+        return f"{rel_path}: unusual path (trailing dot or space, or a ~ short name); use the plain name"
+    if p.parts[0].lower() not in ALLOWED_DIRS:
         return f"{rel_path}: self-edits may only touch {', '.join(d + '/' for d in ALLOWED_DIRS)}"
-    if str(p) in PROTECTED_FILES:
+    if str(p).lower() in PROTECTED_FILES:
         return f"{rel_path} is protected: it holds the approval rules"
     old_block = _protected_block(old)
     if old_block is not None and _protected_block(new) != old_block:
@@ -73,6 +76,13 @@ def _new_contents(repo: Path, changes: list[dict]) -> tuple[dict[str, tuple[str 
             rel = Path(rel).resolve().relative_to(repo.resolve()).as_posix() if Path(rel).is_absolute() else rel
         except ValueError:
             pass                                  # outside Xyro: check_change refuses it below
+        reason = check_change(rel, None, "")
+        if reason:
+            return {}, reason
+        try:                                      # the real on-disk name: SELFEDIT.py -> selfedit.py
+            rel = (repo / rel).resolve().relative_to(repo.resolve()).as_posix()
+        except ValueError:
+            return {}, f"{rel}: resolves outside Xyro's folder"
         f = repo / rel
         old = out[rel][1] if rel in out else _read(f)
         if "content" in ch:
@@ -104,7 +114,7 @@ def _diff(files: dict[str, tuple[str | None, str]]) -> str:
         parts += difflib.unified_diff((old or "").splitlines(keepends=True), new.splitlines(keepends=True),
                                       fromfile=f"a/{rel}" if old is not None else "/dev/null", tofile=f"b/{rel}")
     text = "".join(parts)
-    return text if len(text) < 60_000 else text[:60_000] + "\n... (diff cut; it is longer)"
+    return text
 
 
 async def propose(ctx: ToolContext, summary: str, changes: list[dict], repo: Path = ROOT,
@@ -115,44 +125,60 @@ async def propose(ctx: ToolContext, summary: str, changes: list[dict], repo: Pat
     if err:
         return ToolResult(f"Not proposed: {err}", is_error=True)
     summary = " ".join(summary.split())[:120] or "improvement"
-    if not await ctx.approve(f"Change Xyro itself: {summary}", _diff(files), "self_edit"):
+    dirty = [rel for rel, (old, _) in files.items()
+             if old is not None and _git(repo, "diff", "--quiet", "HEAD", "--", rel).returncode != 0]
+    if dirty:  # committing them would sweep the user's own unsaved edits into the self-edit
+        return ToolResult(f"Not proposed: {', '.join(dirty)} has uncommitted changes by the user. "
+                          "Ask them to commit or discard those first.", is_error=True)
+    diff = _diff(files)
+    if len(diff) > MAX_DIFF:
+        return ToolResult(f"Not proposed: the diff is {len(diff):,} characters, too long to show in full. "
+                          "Split it into smaller changes.", is_error=True)
+    if not await ctx.approve(f"Change Xyro itself: {summary}", diff, "self_edit"):
         return ToolResult("The user declined this change to Xyro. Nothing was changed.", is_error=True)
 
-    for rel, (_, new) in files.items():                      # apply
-        _write(repo / rel, new)
-
-    cmd = test_cmd or [sys.executable, "-m", "pytest", "-q"]
+    paths, done, out = list(files), False, ""
     try:
-        t = await asyncio.to_thread(subprocess.run, cmd, cwd=repo, capture_output=True, text=True,
-                                    encoding="utf-8", errors="replace", timeout=300,
-                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        ok, out = t.returncode == 0, (t.stdout + t.stderr)
-    except subprocess.TimeoutExpired:
-        ok, out = False, "The tests took longer than 5 minutes."
-
-    if not ok:                                               # put everything back
-        for rel, (old, _) in files.items():
-            f = repo / rel
-            if old is None:
-                f.unlink(missing_ok=True)
-                for parent in f.parents:                     # remove folders the change created
-                    if parent == repo or any(parent.iterdir()):
-                        break
-                    parent.rmdir()
-            else:
-                _write(f, old)
-        return ToolResult(f"The tests failed, so the change was undone. Test output (end):\n{out[-3000:]}",
-                          is_error=True)
-
-    paths = list(files)
-    _git(repo, "add", "--", *paths)
-    c = _git(repo, "commit", "-q", "-m", PREFIX + summary, "--only", "--", *paths)
-    if c.returncode != 0:
-        return ToolResult(f"Applied and tested, but the git commit failed: {c.stderr.strip()}", is_error=True)
+        for rel, (_, new) in files.items():                  # apply
+            _write(repo / rel, new)
+        cmd = test_cmd or [sys.executable, "-m", "pytest", "-q"]
+        try:
+            t = await asyncio.to_thread(subprocess.run, cmd, cwd=repo, capture_output=True, text=True,
+                                        encoding="utf-8", errors="replace", timeout=300,
+                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            ok, out = t.returncode == 0, (t.stdout + t.stderr)
+        except subprocess.TimeoutExpired:
+            ok, out = False, "The tests took longer than 5 minutes."
+        if not ok:
+            return ToolResult(f"The tests failed, so the change was undone. Test output (end):\n{out[-3000:]}",
+                              is_error=True)
+        _git(repo, "add", "--", *paths)
+        c = _git(repo, "commit", "-q", "-m", PREFIX + summary, "--only", "--", *paths)
+        if c.returncode != 0:
+            _git(repo, "reset", "-q", "--", *paths)
+            return ToolResult(f"The git commit failed, so the change was undone: {c.stderr.strip()}",
+                              is_error=True)
+        done = True
+    finally:
+        if not done:                                         # any failure: put everything back
+            _restore(repo, files)
     python = any(p.endswith(".py") for p in paths)
     return ToolResult(f"Applied and committed: {PREFIX}{summary}. Tests passed."
                       + (" Restart Xyro (button in the sidebar) to load the new Python code." if python else ""),
                       files=[str(repo / p) for p in paths])
+
+
+def _restore(repo: Path, files: dict[str, tuple[str | None, str]]) -> None:
+    for rel, (old, _) in files.items():
+        f = repo / rel
+        if old is None:
+            f.unlink(missing_ok=True)
+            for parent in f.parents:                         # remove folders the change created
+                if parent == repo or not parent.exists() or any(parent.iterdir()):
+                    break
+                parent.rmdir()
+        else:
+            _write(f, old)
 
 
 def rollback(repo: Path = ROOT) -> str:

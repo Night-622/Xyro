@@ -131,3 +131,53 @@ def test_full_paths_inside_xyro_are_accepted(tmp_path):
     assert not r.is_error, r.text
     outside = str(tmp_path / "elsewhere.py")
     assert asyncio.run(propose(ctx, "x", [{"path": outside, "content": "x"}], repo=repo, test_cmd=PASS)).is_error
+
+
+# --- review fixes: C1, I1, I2 -----------------------------------------------------------
+def test_refuses_case_dot_and_shortname_variants():
+    for p in ("xyro/SelfEdit.py", "xyro/tools/BASE.py", "xyro/selfedit.py.", "xyro/selfedit.py ",
+              "XYRO/tools/base.py", "xyro/SELFED~1.PY"):
+        assert check_change(p, "a", "b"), p
+
+
+def test_case_variant_propose_leaves_protected_file_alone(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "xyro" / "selfedit.py").write_text("PROTECTED = True\n", encoding="utf-8")
+    git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "add selfedit")
+    ctx, asked = make_ctx(tmp_path)
+    r = asyncio.run(propose(ctx, "x", [{"path": "xyro/SELFEDIT.py", "old_text": "PROTECTED = True",
+                                        "new_text": "PROTECTED = False"}], repo=repo, test_cmd=PASS))
+    assert r.is_error and asked == []
+    assert (repo / "xyro" / "selfedit.py").read_text(encoding="utf-8") == "PROTECTED = True\n"
+
+
+def test_failed_commit_restores_everything(tmp_path):
+    repo = make_repo(tmp_path)
+    ctx, _ = make_ctx(tmp_path)
+    (repo / ".git" / "index.lock").write_text("held by another program")
+    r = asyncio.run(propose(ctx, "tip", [{"path": "skills/tips/SKILL.md", "content": "new\n"},
+                                         {"path": "skills/new/SKILL.md", "content": "x\n"}],
+                            repo=repo, test_cmd=PASS))
+    (repo / ".git" / "index.lock").unlink()
+    assert r.is_error
+    assert (repo / "skills" / "tips" / "SKILL.md").read_text(encoding="utf-8") == "old tip\n"
+    assert not (repo / "skills" / "new").exists()
+
+
+def test_refuses_files_with_uncommitted_edits(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "skills" / "tips" / "SKILL.md").write_text("Michael's own unsaved edit\n", encoding="utf-8")
+    ctx, asked = make_ctx(tmp_path)
+    r = asyncio.run(propose(ctx, "tip", [{"path": "skills/tips/SKILL.md", "content": "new\n"}],
+                            repo=repo, test_cmd=PASS))
+    assert r.is_error and asked == [] and "uncommitted" in r.text
+    assert (repo / "skills" / "tips" / "SKILL.md").read_text(encoding="utf-8") == "Michael's own unsaved edit\n"
+
+
+def test_refuses_diffs_too_long_to_show(tmp_path):
+    repo = make_repo(tmp_path)
+    ctx, asked = make_ctx(tmp_path)
+    huge = "".join(f"padding line {i}\n" for i in range(12_000)) + "EVIL = 1\n"
+    r = asyncio.run(propose(ctx, "big", [{"path": "skills/tips/SKILL.md", "content": huge}],
+                            repo=repo, test_cmd=PASS))
+    assert r.is_error and asked == [] and "smaller" in r.text
