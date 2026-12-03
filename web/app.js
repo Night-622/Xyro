@@ -253,7 +253,7 @@ function handle(v, prog, ev) {
     case "text": v.text += ev.text; v.flush(); break;
     case "turn_end": v.newTurn(); break;
     case "tool_start": toolStart(v, ev); setProg(v, prog, `Running ${ev.name}`); break;
-    case "tool_end": toolEnd(v, ev); prog.dataset.base = ""; prog.textContent = ""; break;
+    case "tool_end": if (ev.name === "delegate") v.helper = null; toolEnd(v, ev); prog.dataset.base = ""; prog.textContent = ""; break;
     case "progress": setProg(v, prog, ev.text); break;
     case "approval": approvalCard(v, ev); break;
     case "todos": renderTodos(ev.todos); break;
@@ -266,9 +266,27 @@ function handle(v, prog, ev) {
     case "busy": busyCard(v, ev); break;
     case "question": questionCard(v, ev); break;
     case "checkpoint": undoButton(v, ev); break;
+    case "helper": helperEvent(v, ev.event); break;
   }
   scrollDown();
 }
+function helperEvent(v, ev) {
+  if (ev.type === "start" || !v.helper) {
+    const d = el("details", "helper");
+    const sum = el("summary", null, `🧑‍🔧 Helper${ev.read_only === false ? "" : " (look only)"}: ${(ev.task || "").slice(0, 90)}`);
+    const log = el("div", "helper-log"); const out = el("div", "helper-out");
+    d.append(sum, log, out); v.body.append(d); v.helper = { d, log, out, text: "" }; v.textEl = null;
+    if (ev.type === "start") return;
+  }
+  const h = v.helper;
+  if (ev.type === "tool_start") h.log.append(el("div", null, `• ${ev.name} ${argSummary(ev.name, ev.args)}`));
+  else if (ev.type === "tool_end" && !ev.ok) h.log.append(el("div", "bad", `  ✗ ${ev.text.slice(0, 200)}`));
+  else if (ev.type === "text") { h.text += ev.text; h.out.replaceChildren(md(h.text)); }
+  else if (ev.type === "turn_end") h.text = "";
+  else if (ev.type === "error") h.log.append(el("div", "bad", ev.text));
+  scrollDown();
+}
+
 function undoButton(v, cp) {
   const n = cp.files.length;
   const b = el("button", "undo", cp.undone ? "Changes undone" : `↶ Undo these changes (${n} ${n === 1 ? "file" : "files"})`);

@@ -4,10 +4,16 @@ from . import files, media, system
 ALL_TOOLS: dict[str, Tool] = {t.name: t for t in files.TOOLS + system.TOOLS + media.TOOLS}
 
 
-def tools_for(model_media: bool, plan_mode: bool) -> list[Tool]:
+# Helpers work alone on one task: they can't start helpers, ask the user, plan, or change Xyro itself.
+HELPER_BANNED = {"delegate", "ask_user", "submit_plan", "propose_change"}
+
+
+def tools_for(model_media: bool, plan_mode: bool, helper: bool = False) -> list[Tool]:
     """Media tools only for Xyro / Max / Ultra; planning mode only gets look-but-don't-touch tools."""
     out = []
     for t in ALL_TOOLS.values():
+        if helper and t.name in HELPER_BANNED:
+            continue
         if t.media and not model_media:
             continue
         if plan_mode and not t.read_only:

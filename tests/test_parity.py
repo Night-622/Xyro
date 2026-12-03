@@ -156,3 +156,25 @@ def test_claude_skills_are_listed(tmp_path, monkeypatch):
     assert "pdf-tricks" in {s["name"] for s in system.list_skills()}
     ctx, _ = make_ctx(tmp_path)
     assert "Body here." in run(system.load_skill(ctx, "pdf-tricks")).text
+
+
+# --- helper agents --------------------------------------------------------------
+def test_helpers_cannot_delegate_or_ask():
+    names = {t.name for t in tools_for(model_media=True, plan_mode=False, helper=True)}
+    assert "read_file" in names
+    for banned in ("delegate", "ask_user", "submit_plan", "propose_change"):
+        assert banned not in names
+    assert "delegate" in {t.name for t in tools_for(model_media=True, plan_mode=False)}
+
+
+def test_delegate_returns_helper_answer(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    got = {}
+
+    async def run_helper(task, read_only):
+        got.update(task=task, read_only=read_only)
+        return "found 3 files"
+
+    ctx.run_helper = run_helper
+    r = run(system.delegate(ctx, "count the .lua files"))
+    assert "found 3 files" in r.text and got == {"task": "count the .lua files", "read_only": True}

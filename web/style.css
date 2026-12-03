@@ -160,3 +160,8 @@ details.thinking .body { white-space: pre-wrap; font-size: 13px; border-left: 2p
 .question .q-said { color: var(--dim); font-size: 13px; margin-top: 6px; }
 .undo { margin-top: 8px; font-size: 13px; }
 .note { color: var(--dim); font-size: 14px; border-left: 3px solid var(--accent); padding: 4px 12px; margin: 8px 0; }
+details.helper { border: 1px dashed var(--accent); border-radius: 10px; padding: 6px 12px; margin: 8px 0; }
+details.helper summary { cursor: pointer; color: var(--accent2); }
+.helper-log { color: var(--dim); font-size: 12px; font-family: ui-monospace, Consolas, monospace; margin: 6px 0; }
+.helper-log .bad { color: var(--bad); }
+.helper-out { font-size: 14px; }

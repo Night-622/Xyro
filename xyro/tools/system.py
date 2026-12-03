@@ -260,7 +260,23 @@ async def ask_user(ctx: ToolContext, question: str, options: list[dict], multi_s
                       is_error=not parts)
 
 
+# --- helper agents ---------------------------------------------------------------
+async def delegate(ctx: ToolContext, task: str, read_only: bool = True) -> ToolResult:
+    """Hand a self-contained task to a helper with a fresh context; returns its final answer."""
+    if ctx.run_helper is None:
+        return ToolResult("Helpers can't start helpers. Do this step yourself.", is_error=True)
+    answer = await ctx.run_helper(task, bool(read_only))
+    return ToolResult(f"Helper's answer:\n{answer}" if answer.strip() else "The helper finished without an answer.",
+                      is_error=not answer.strip())
+
+
 TOOLS = [
+    Tool("delegate", "Give a self-contained side task (searching, reading many files, research) to a helper "
+         "with a fresh, empty context, and get back only its answer. Keeps your own context small. Describe "
+         "the task fully: the helper sees nothing of this chat. read_only (default true) means it can look but "
+         "not change anything.",
+         params(["task"], task=s("complete instructions for the helper"),
+                read_only={"type": "boolean", "description": "default true"}), delegate),
     Tool("ask_user", "Ask the user a question when you need their decision or a missing detail. Give 2-4 short "
          "options; the user can also type their own answer. Don't ask what you can find out yourself.",
          params(["question", "options"], question=s("the question, ending with ?"),

@@ -40,8 +40,27 @@ class Agent:
     def __init__(self, cfg: Config, models: ModelManager):
         self.cfg, self.models = cfg, models
 
+    def _helper_runner(self, session: dict, model_id: str, effort: str, ctx: ToolContext):
+        """A helper: same model, fresh context, one task. Its events show in a Helper card."""
+        async def run_helper(task: str, read_only: bool) -> str:
+            sub = {"id": f"{session.get('id', 'chat')}-helper", "messages": [{"role": "user", "content": task}],
+                   "context": session.get("context"), "project": session.get("project"), "todos": []}
+            sub_ctx = ToolContext(cfg=ctx.cfg, session=sub, approve=ctx.approve, emit=ctx.emit,
+                                  models=ctx.models, model_id=model_id, checkpoint=ctx.checkpoint)
+            await ctx.emit({"type": "helper", "event": {"type": "start", "task": task, "read_only": read_only}})
+            async for ev in self.run(sub, model_id, effort, sub_ctx, helper=True, read_only=read_only):
+                if session.get("stop"):
+                    sub["stop"] = True
+                await ctx.emit({"type": "helper", "event": ev})
+            last = next((m for m in reversed(sub["messages"]) if m.get("role") == "assistant"), {})
+            return str(last.get("content") or "")
+        return run_helper
+
     async def run(self, session: dict, model_id: str, effort: str, ctx: ToolContext,
-                  command: str | None = None) -> AsyncIterator[dict]:
+                  command: str | None = None, helper: bool = False,
+                  read_only: bool = False) -> AsyncIterator[dict]:
+        if not helper:
+            ctx.run_helper = self._helper_runner(session, model_id, effort, ctx)
         spec = self.cfg.models[model_id]
         loading = asyncio.create_task(self.models.ensure(model_id))
         while not loading.done():
@@ -73,7 +92,9 @@ class Agent:
                 await compact(self.models.base_url, session, limit)
                 yield {"type": "status", "text": ""}
             plan_mode = bool(session.get("plan_mode"))
-            tools = tools_for(spec.media, plan_mode)
+            tools = tools_for(spec.media, plan_mode, helper=helper)
+            if read_only:
+                tools = [t for t in tools if t.read_only]
             schemas = [t.schema() for t in tools]
             key = cache_key(model_id, stable_prompt(self.cfg, model_id, plan_mode), schemas)
             if await self.models.restore_prompt(key):

@@ -28,6 +28,7 @@ class ToolContext:
     # (question, options [{label, description}], multi) -> {"answers": [labels], "other": text}
     ask: Callable[[str, list[dict], bool], Awaitable[dict]] | None = None
     checkpoint: Callable[[Path], None] | None = None  # saves a path's old state for Undo
+    run_helper: Callable[[str, bool], Awaitable[str]] | None = None  # (task, read_only) -> helper's answer
 
     def save_checkpoint(self, path: Path) -> None:
         if self.checkpoint is not None:
