@@ -15,7 +15,7 @@ import httpx
 from .config import Config
 from .compact import compact
 from .models import ModelManager, cache_key, effective_ctx
-from .tools import ALL_TOOLS, ToolContext, ToolResult, tools_for
+from .tools import ToolContext, ToolResult, tools_for
 from .progress import reading_event, speed_event
 from .prompt import build_messages, chat_context, stable_prompt
 
@@ -168,9 +168,8 @@ class Agent:
                     result = None
                 yield {"type": "tool_start", "id": call["id"], "name": name, "args": args}
                 if result is None:
-                    tool = ALL_TOOLS.get(name)
-                    allowed = {t.name for t in tools}
-                    if tool is None or name not in allowed:
+                    tool = {t.name: t for t in tools}.get(name)   # includes MCP tools
+                    if tool is None:
                         result = ToolResult(f"Tool {name!r} is not available"
                                             f"{' in planning mode' if session.get('plan_mode') else ''}.",
                                             is_error=True)

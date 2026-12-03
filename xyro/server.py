@@ -21,6 +21,7 @@ from . import config
 from .agent import Agent
 from .models import ModelError, ModelManager
 from .checkpoints import Checkpoints
+from .mcp import HUB
 from .progress import with_heartbeats
 from .prompt import chat_context
 from .tools import ToolContext
@@ -58,7 +59,9 @@ def _kill_stray_backends() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _kill_stray_backends()
+    await HUB.load(config.ROOT / "config" / "mcp.json", log=CFG.workspace / ".xyro" / "mcp.log")
     yield
+    await HUB.stop()
     await MODELS.shutdown()
 
 app = FastAPI(title="Xyro", lifespan=lifespan)

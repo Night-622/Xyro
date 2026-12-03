@@ -21,6 +21,9 @@ def tools_for(model_media: bool, plan_mode: bool, helper: bool = False) -> list[
         if not plan_mode and t.name == "submit_plan":
             continue
         out.append(t)
+    if not plan_mode:  # MCP tools may change things, so they're left out of planning mode
+        from ..mcp import HUB
+        out += HUB.tools()
     return out
 
 

@@ -25,6 +25,20 @@ What the site does:
 
 Status: all four models are downloaded and appear in the site. Mini, Xyro and Max are tested end to end; see the benchmarks for Ultra. The colibri-style tier engine, the VS Code extension, the Roblox Studio plugin and approved self-edits are the next phases. See [docs/design.md](docs/design.md) for the full plan and [docs/benchmarks.md](docs/benchmarks.md) for speeds.
 
+## MCP servers (same format as Claude)
+Add servers to `config/mcp.json` exactly as you would for Claude Code or Claude Desktop, then restart Xyro:
+
+```json
+{
+  "mcpServers": {
+    "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\Users\you\Projects"] }
+  }
+}
+```
+
+Their tools show up as `mcp__<server>__<tool>`, and Xyro asks before every call. Startup problems are logged
+in `Documents\Xyro Files\.xyro\mcp.log`.
+
 ## Layout
 - `engine/`: Xyro Engine (C++). It decides where each part of the model lives (GPU, RAM or disk), switches models, and serves an OpenAI-style API on `127.0.0.1:8800`.
 - `xyro/`: Python assistant: the agent loop, tools, skills, memory, and the approval queue for changes.
