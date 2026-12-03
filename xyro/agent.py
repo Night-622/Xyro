@@ -51,7 +51,8 @@ class Agent:
         loading.result()  # re-raises a load failure
         yield {"type": "status", "text": ""}
         sees = bool(spec.vision and spec.vision.is_file())
-        session.setdefault("context", chat_context(self.cfg))
+        session.setdefault("context", chat_context(
+            self.cfg, Path(session["project"]) if session.get("project") else None))
 
         for step in range(MAX_STEPS):
             if session.get("stop"):

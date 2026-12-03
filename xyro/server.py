@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import mimetypes
+import os
 import secrets
 import shutil
 import time
@@ -21,6 +22,7 @@ from .agent import Agent
 from .models import ModelError, ModelManager
 from .checkpoints import Checkpoints
 from .progress import with_heartbeats
+from .prompt import chat_context
 from .tools import ToolContext
 
 CFG = config.load()
@@ -292,6 +294,24 @@ async def answer(qid: str, request: Request):
     if fut and not fut.done():
         fut.set_result({"answers": [str(a) for a in body.get("answers", [])], "other": str(body.get("other", ""))})
     return {"ok": bool(fut)}
+
+
+@app.post("/api/project/{sid}")
+async def set_project(sid: str, request: Request):
+    """Point a chat at a folder (the user typed /project). Empty path clears it."""
+    check(request)
+    raw = str((await request.json()).get("path", "")).strip().strip('"')
+    s = session(sid)
+    if raw:
+        folder = Path(os.path.expandvars(os.path.expanduser(raw))).resolve()
+        if not folder.is_dir():
+            raise HTTPException(400, f"No such folder: {folder}")
+        s["project"] = str(folder)
+    else:
+        s.pop("project", None)
+    s["context"] = chat_context(CFG, Path(s["project"]) if s.get("project") else None)
+    save(s)
+    return {"project": s.get("project")}
 
 
 @app.post("/api/undo/{sid}/{turn}")

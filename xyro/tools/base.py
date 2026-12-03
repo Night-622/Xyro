@@ -37,26 +37,36 @@ class ToolContext:
     def workspace(self) -> Path:
         return self.cfg.workspace
 
+    @property
+    def project(self) -> Path | None:
+        """The folder this chat works in (set by the user with /project), if any."""
+        p = self.session.get("project")
+        return Path(p) if p else None
+
     def resolve(self, p: str) -> Path:
-        """Relative paths are inside Xyro Files; absolute paths are taken as given."""
+        """Relative paths are inside the chat's project folder, else Xyro Files; absolute paths as given."""
         path = Path(os.path.expandvars(os.path.expanduser(p.strip().strip('"'))))
         if not path.is_absolute():
             parts = path.parts
             # Models often write "Xyro Files/x" meaning "x inside Xyro Files".
             if parts and parts[0].lower() == self.workspace.name.lower():
-                path = Path(*parts[1:]) if len(parts) > 1 else Path(".")
-            path = self.workspace / path
+                path = self.workspace / (Path(*parts[1:]) if len(parts) > 1 else Path("."))
+            else:
+                path = (self.project or self.workspace) / path
         return path.resolve()
 
     def in_workspace(self, path: Path) -> bool:
-        try:
-            path.resolve().relative_to(self.workspace.resolve())
-            return True
-        except ValueError:
-            return False
+        """Inside Xyro Files or the chat's project folder: places Xyro may change freely."""
+        for root in filter(None, (self.workspace, self.project)):
+            try:
+                path.resolve().relative_to(root.resolve())
+                return True
+            except ValueError:
+                continue
+        return False
 
     async def allow_write(self, path: Path, action: str) -> bool:
-        """Writes inside Xyro Files are free; anywhere else needs the user's click."""
+        """Writes inside Xyro Files or the project folder are free; anywhere else needs the user's click."""
         if self.in_workspace(path):
             return True
         return await self.approve(f"{action} outside Xyro Files", str(path), "write")

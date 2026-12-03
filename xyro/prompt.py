@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import platform
 from datetime import datetime
+from pathlib import Path
 
 from .config import Config
 from .tools.system import list_skills
@@ -47,11 +48,28 @@ Skills are expert instructions for specific jobs. When a task matches one, call 
 {skills}{plan}"""
 
 
-def chat_context(cfg: Config) -> str:
+def project_instructions(folder: Path) -> str:
+    """A folder's XYRO.md, or CLAUDE.md if there is no XYRO.md (same idea as Claude Code's CLAUDE.md)."""
+    for name in ("XYRO.md", "CLAUDE.md"):
+        f = folder / name
+        if f.is_file():
+            return f"## {f}\n{f.read_text(encoding='utf-8', errors='replace').strip()[:20_000]}"
+    return ""
+
+
+def chat_context(cfg: Config, project: Path | None = None) -> str:
     mem_path = cfg.workspace / ".xyro" / "memory.md"
     memory = mem_path.read_text(encoding="utf-8").strip() if mem_path.exists() else "(empty)"
+    extra = ""
+    if project:
+        extra += (f"\n\n# Project: {project}\nRelative paths now mean this folder, and you may change files in it "
+                  "without asking.")
+    notes = "\n\n".join(filter(None, (project_instructions(cfg.workspace),
+                                      project_instructions(project) if project else "")))
+    if notes:
+        extra += f"\n\n# Project instructions (follow these)\n{notes}"
     return (f"[Context] Today is {datetime.now():%A %d %B %Y}. OS: {platform.platform()}.\n\n"
-            f"# Long-term memory (facts you saved earlier)\n{memory}\n[/Context]\n\n")
+            f"# Long-term memory (facts you saved earlier)\n{memory}{extra}\n[/Context]\n\n")
 
 
 def build_messages(cfg: Config, model_id: str, session: dict) -> list[dict]:

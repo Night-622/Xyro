@@ -108,3 +108,51 @@ def test_stop_command_kills(tmp_path):
     _t.sleep(1)
     run(system.stop_command(ctx, job))
     assert "finished" in _wait_finished(ctx, job, 10)
+
+
+# --- project folders, XYRO.md / CLAUDE.md, Claude skills ---------------------------
+def test_relative_paths_use_project(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    proj = tmp_path / "MyGame"
+    proj.mkdir()
+    ctx.session["project"] = str(proj)
+    assert ctx.resolve("src/main.lua") == (proj / "src" / "main.lua").resolve()
+
+
+def test_write_inside_project_needs_no_approval(tmp_path):
+    from xyro.tools import files
+    ctx, asked = make_ctx(tmp_path, answer=False)
+    proj = tmp_path / "MyGame"
+    proj.mkdir()
+    ctx.session["project"] = str(proj)
+    r = run(files.write_file(ctx, "src/main.lua", "print(1)"))
+    assert not r.is_error and (proj / "src" / "main.lua").exists() and asked == []
+
+
+def test_context_reads_xyro_md(tmp_path):
+    from xyro.prompt import chat_context
+    proj = tmp_path / "MyGame"
+    proj.mkdir()
+    (proj / "XYRO.md").write_text("Use Rojo. Server code in src/server.", encoding="utf-8")
+    (proj / "CLAUDE.md").write_text("ignored when XYRO.md exists", encoding="utf-8")
+    c = chat_context(Config(workspace=tmp_path / "ws"), proj)
+    assert "Use Rojo" in c and "ignored" not in c and str(proj) in c
+
+
+def test_context_falls_back_to_claude_md(tmp_path):
+    from xyro.prompt import chat_context
+    proj = tmp_path / "Site"
+    proj.mkdir()
+    (proj / "CLAUDE.md").write_text("Run npm test before committing.", encoding="utf-8")
+    assert "npm test" in chat_context(Config(workspace=tmp_path / "ws"), proj)
+
+
+def test_claude_skills_are_listed(tmp_path, monkeypatch):
+    sk = tmp_path / "claude-skills" / "pdf-tricks"
+    sk.mkdir(parents=True)
+    (sk / "SKILL.md").write_text("---\nname: pdf-tricks\ndescription: Work with PDFs.\n---\nBody here.",
+                                 encoding="utf-8")
+    monkeypatch.setattr(system, "CLAUDE_SKILLS_DIR", tmp_path / "claude-skills")
+    assert "pdf-tricks" in {s["name"] for s in system.list_skills()}
+    ctx, _ = make_ctx(tmp_path)
+    assert "Body here." in run(system.load_skill(ctx, "pdf-tricks")).text

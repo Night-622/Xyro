@@ -17,6 +17,8 @@ from ..config import ROOT
 from .base import Tool, ToolContext, ToolResult, i, params, s
 
 SKILLS_DIR = ROOT / "skills"
+# Claude Code's personal skills (same SKILL.md format), read-only. Xyro's own skills win on name clashes.
+CLAUDE_SKILLS_DIR = Path.home() / ".claude" / "skills"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Xyro/0.1"}
 
 
@@ -166,11 +168,16 @@ def parse_skill(path: Path) -> dict | None:
 
 
 def list_skills() -> list[dict]:
-    out = []
-    for f in sorted(SKILLS_DIR.glob("*/SKILL.md")):
-        sk = parse_skill(f)
-        if sk:
-            out.append(sk)
+    out, seen = [], set()
+    for folder in (SKILLS_DIR, CLAUDE_SKILLS_DIR):
+        for f in sorted(folder.glob("*/SKILL.md")):
+            try:
+                sk = parse_skill(f)
+            except (OSError, UnicodeDecodeError):
+                continue
+            if sk and sk["name"] not in seen:
+                seen.add(sk["name"])
+                out.append(sk)
     return out
 
 
