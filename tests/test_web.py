@@ -18,7 +18,7 @@ def module_syntax_error(src: Path, tmp_path: Path) -> str:
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
-@pytest.mark.parametrize("name", ["app.js", "slash.js"])
+@pytest.mark.parametrize("name", ["app.js", "slash.js", "nav.js"])
 def test_page_scripts_parse(name, tmp_path):
     assert module_syntax_error(WEB / name, tmp_path) == ""
 
