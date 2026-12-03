@@ -60,7 +60,9 @@ class ModelManager:
             "--no-webui",
             "--fit-target", "900",      # leave ~0.9 GB VRAM for Windows and the display
         ]
-        if spec.kind in ("moe", "moe-streamed"):
+        # --fit only runs when neither -ngl nor -ot is given; it then moves the experts
+        # to RAM itself and fills the GPU with as many dense layers as fit.
+        if spec.kind in ("moe", "moe-streamed") and spec.placement != "fit":
             a += ["-ngl", "all", "-ot", "exps=CPU"]
         if spec.kind == "moe-streamed":
             # Each prompt batch streams the experts from disk once: bigger batches, fewer passes.

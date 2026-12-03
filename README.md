@@ -23,7 +23,7 @@ What the site does:
 - **Media** (Xyro, Max and Ultra): it makes images (Z-Image), short videos (Wan 2.2) and 3D models (.glb, TripoSR). It can also see attached images, look at video frames and inspect 3D files. Images, videos and 3D models show right in the chat, and 3D models can be rotated.
 - **Approvals:** anything outside `Documents\Xyro Files`, every delete, every command and every new skill waits for your click.
 
-Status: the site works with Xyro Mini and Xyro today. Max and Ultra appear as soon as their downloads finish. See [docs/design.md](docs/design.md) for the full plan and [docs/benchmarks.md](docs/benchmarks.md) for speeds.
+Status: all four models are downloaded and appear in the site. Mini, Xyro and Max are tested end to end; see the benchmarks for Ultra. The colibri-style tier engine, the VS Code extension, the Roblox Studio plugin and approved self-edits are the next phases. See [docs/design.md](docs/design.md) for the full plan and [docs/benchmarks.md](docs/benchmarks.md) for speeds.
 
 ## Layout
 - `engine/`: Xyro Engine (C++). It decides where each part of the model lives (GPU, RAM or disk), switches models, and serves an OpenAI-style API on `127.0.0.1:8800`.

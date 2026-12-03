@@ -52,6 +52,7 @@ command = "/ultra"
 file    = 'D:\XyroModels\xyro-ultra\MiMo-V2.6-Pro-RL-Q2_K'   # split GGUF on the HDD
 vision  = 'D:\XyroModels\xyro-ultra\mmproj-MiMo-V2.6-Pro-RL-Q8_0.gguf'
 kind    = "moe-streamed"     # 1.02T total, about 42B active, experts streamed from HDD
+placement = "fit"            # its dense weights alone are 21 GiB, so llama.cpp --fit picks what goes on the GPU
 role    = "huge, overnight jobs"
 ctx     = 8192
 media   = true

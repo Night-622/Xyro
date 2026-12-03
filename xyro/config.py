@@ -27,6 +27,10 @@ class ModelSpec:
     ctx: int
     media: bool = False          # may create images / video / 3D
     vision: Path | None = None   # mmproj file, lets the model see images
+    # MoE placement: "experts-in-ram" forces every dense weight onto the GPU and the
+    # experts into RAM; "fit" lets llama.cpp's --fit choose, for models whose dense
+    # weights alone outgrow the GPU (Xyro Ultra: 21 GiB).
+    placement: str = "experts-in-ram"
 
     def main_file(self) -> Path | None:
         """The GGUF to load: the file itself, or the first shard of a split model."""
@@ -95,6 +99,7 @@ def load() -> Config:
             ctx=int(m.get("ctx", 8192)),
             media=bool(m.get("media", False)),
             vision=Path(m["vision"]) if m.get("vision") else None,
+            placement=m.get("placement", "experts-in-ram"),
         )
     cfg.workspace.mkdir(parents=True, exist_ok=True)
     return cfg
