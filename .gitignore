@@ -33,3 +33,6 @@ expert_history/
 .idea/
 Thumbs.db
 .DS_Store
+
+# superpowers plan workspaces (scratch)
+.superpowers/

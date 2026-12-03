@@ -4,9 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import mimetypes
-import platform
 import traceback
-from datetime import datetime
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -15,7 +13,7 @@ import httpx
 from .config import Config
 from .models import ModelManager
 from .tools import ALL_TOOLS, ToolContext, ToolResult, tools_for
-from .tools.system import list_skills
+from .prompt import build_messages, chat_context
 
 MAX_STEPS = 60
 
@@ -26,44 +24,6 @@ EFFORT = {
     "high":   {"thinking_budget_tokens": 8192},
     "max":    {"thinking_budget_tokens": -1},
 }
-
-
-def system_prompt(cfg: Config, model_id: str, session: dict) -> str:
-    spec = cfg.models[model_id]
-    skills = "\n".join(f"- {s['name']}: {s['description']}" for s in list_skills()) or "(none yet)"
-    mem_path = cfg.workspace / ".xyro" / "memory.md"
-    memory = mem_path.read_text(encoding="utf-8").strip() if mem_path.exists() else "(empty)"
-    names = ", ".join(f"{m.display} ({m.command})" for m in cfg.models.values())
-    media = ("You can make images, short videos and 3D models, look at video frames and inspect 3D files "
-             "with your media tools." if spec.media else
-             "You cannot make images, video or 3D. If asked, suggest switching to Xyro, Xyro Max or Xyro Ultra.")
-    vision = ("You can see images the user attaches or that tools return." if spec.vision and spec.vision.is_file()
-              else "You cannot see images in this model; say so if the user sends one.")
-    plan = ""
-    if session.get("plan_mode"):
-        plan = ("\n\n# PLANNING MODE IS ON\nYou may only look: read files, search, browse the web, load skills. "
-                "Do NOT change anything. Investigate, ask questions if something is unclear, then write a clear "
-                "step-by-step plan and call submit_plan with it. Only after the user approves may you act.")
-    return f"""You are {spec.display}, one of the Xyro models ({names}), a local AI assistant running entirely on the user's own Windows PC (RTX 3060 Ti 8 GB, 32 GB RAM, i9-12900KF). Your role: {spec.role}.
-
-Today is {datetime.now():%A %d %B %Y}. OS: {platform.platform()}.
-
-# How you work
-- You can do real work with tools: read/write/edit any kind of file, make folders, zip and unzip, search, run PowerShell commands, fetch web pages and search the web, keep a to-do list, load skills, and remember facts.
-- Your own folder is "Xyro Files": {cfg.workspace}. Relative paths go there. Writing anywhere else, deleting anything, and running commands all ask the user first; the user can say no, so explain briefly why you need it.
-- For multi-step tasks, keep a to-do list with todo_write and update it as you go.
-- Read a file before editing it. Prefer edit_file for small changes.
-- Be direct and concise. Use Markdown. When you make a file, say where it is.
-- {media}
-- {vision}
-- The user also works in VS Code and Roblox Studio (Luau). Write code that fits those tools.
-
-# Skills
-Skills are expert instructions for specific jobs. When a task matches one, call load_skill first.
-{skills}
-
-# Long-term memory (facts you saved earlier)
-{memory}{plan}"""
 
 
 def _image_part(path: str) -> dict:
@@ -82,14 +42,14 @@ class Agent:
         await self.models.ensure(model_id)
         yield {"type": "status", "text": ""}
         sees = bool(spec.vision and spec.vision.is_file())
+        session.setdefault("context", chat_context(self.cfg))
 
         for step in range(MAX_STEPS):
             if session.get("stop"):
                 yield {"type": "status", "text": "Stopped."}
                 return
             tools = tools_for(spec.media, bool(session.get("plan_mode")))
-            messages = [{"role": "system", "content": system_prompt(self.cfg, model_id, session)}]
-            messages += session["messages"]
+            messages = build_messages(self.cfg, model_id, session)
             body = {"model": model_id, "messages": messages, "stream": True,
                     "tools": [t.schema() for t in tools], "temperature": 0.6, "top_p": 0.95,
                     **EFFORT.get(effort, EFFORT["medium"])}

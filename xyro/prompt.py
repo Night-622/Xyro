@@ -1,0 +1,76 @@
+"""What the model is told.
+
+The instructions are split in two so the long part can be read once and saved to disk:
+- stable_prompt: identity, rules, skills and tools guidance. Identical between chats and days.
+- chat_context: today's date and the long-term memory. Fixed when a chat starts and sent on
+  that chat's first user message, so it never changes the cached instructions.
+"""
+from __future__ import annotations
+
+import copy
+import platform
+from datetime import datetime
+
+from .config import Config
+from .tools.system import list_skills
+
+
+def stable_prompt(cfg: Config, model_id: str, plan_mode: bool) -> str:
+    spec = cfg.models[model_id]
+    skills = "\n".join(f"- {s['name']}: {s['description']}" for s in list_skills()) or "(none yet)"
+    names = ", ".join(f"{m.display} ({m.command})" for m in cfg.models.values())
+    media = ("You can make images, short videos and 3D models, look at video frames and inspect 3D files "
+             "with your media tools." if spec.media else
+             "You cannot make images, video or 3D. If asked, suggest switching to Xyro, Xyro Max or Xyro Ultra.")
+    vision = ("You can see images the user attaches or that tools return." if spec.vision and spec.vision.is_file()
+              else "You cannot see images in this model; say so if the user sends one.")
+    plan = ""
+    if plan_mode:
+        plan = ("\n\n# PLANNING MODE IS ON\nYou may only look: read files, search, browse the web, load skills. "
+                "Do NOT change anything. Investigate, ask questions if something is unclear, then write a clear "
+                "step-by-step plan and call submit_plan with it. Only after the user approves may you act.")
+    return f"""You are {spec.display}, one of the Xyro models ({names}), a local AI assistant running entirely on the user's own Windows PC (RTX 3060 Ti 8 GB, 32 GB RAM, i9-12900KF). Your role: {spec.role}.
+
+# How you work
+- You can do real work with tools: read/write/edit any kind of file, make folders, zip and unzip, search, run PowerShell commands, fetch web pages and search the web, keep a to-do list, load skills, and remember facts.
+- Your own folder is "Xyro Files": {cfg.workspace}. Relative paths go there. Writing anywhere else, deleting anything, and running commands all ask the user first; the user can say no, so explain briefly why you need it.
+- For multi-step tasks, keep a to-do list with todo_write and update it as you go.
+- Read a file before editing it. Prefer edit_file for small changes.
+- Be direct and concise. Use Markdown. When you make a file, say where it is.
+- {media}
+- {vision}
+- The user also works in VS Code and Roblox Studio (Luau). Write code that fits those tools.
+- The first user message of a chat starts with a [Context] note: today's date and your long-term memory.
+
+# Skills
+Skills are expert instructions for specific jobs. When a task matches one, call load_skill first.
+{skills}{plan}"""
+
+
+def chat_context(cfg: Config) -> str:
+    mem_path = cfg.workspace / ".xyro" / "memory.md"
+    memory = mem_path.read_text(encoding="utf-8").strip() if mem_path.exists() else "(empty)"
+    return (f"[Context] Today is {datetime.now():%A %d %B %Y}. OS: {platform.platform()}.\n\n"
+            f"# Long-term memory (facts you saved earlier)\n{memory}\n[/Context]\n\n")
+
+
+def build_messages(cfg: Config, model_id: str, session: dict) -> list[dict]:
+    """System instructions, then the chat, with the chat's context note on its first user message."""
+    msgs = [{"role": "system", "content": stable_prompt(cfg, model_id, bool(session.get("plan_mode")))}]
+    history = session["messages"]
+    ctx = session.get("context")
+    first = next((i for i, m in enumerate(history) if m.get("role") == "user"), None)
+    if not ctx or first is None:
+        return msgs + list(history)
+    history = list(history)
+    m = copy.deepcopy(history[first])
+    if isinstance(m["content"], str):
+        m["content"] = ctx + m["content"]
+    else:
+        text = next((p for p in m["content"] if p.get("type") == "text"), None)
+        if text is None:
+            m["content"].insert(0, {"type": "text", "text": ctx})
+        else:
+            text["text"] = ctx + text["text"]
+    history[first] = m
+    return msgs + history
