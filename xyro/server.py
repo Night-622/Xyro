@@ -35,6 +35,7 @@ CHATS.mkdir(parents=True, exist_ok=True)
 TOKEN = secrets.token_urlsafe(24)
 SESSIONS: dict[str, dict] = {}
 APPROVALS: dict[str, asyncio.Future] = {}
+QUESTIONS: dict[str, asyncio.Future] = {}
 SERVABLE: set[str] = set()   # files outside Xyro Files that tools produced or the user attached
 
 
@@ -203,7 +204,19 @@ async def chat(request: Request):
         await emit({"type": "approval_done", "id": aid, "approved": ok})
         return ok
 
-    ctx = ToolContext(cfg=CFG, session=s, approve=approve, emit=emit, models=MODELS, model_id=model_id)
+    async def ask(question: str, options: list[dict], multi: bool) -> dict:
+        qid = uuid.uuid4().hex[:10]
+        fut = asyncio.get_running_loop().create_future()
+        QUESTIONS[qid] = fut
+        await emit({"type": "question", "id": qid, "question": question, "options": options, "multi": multi})
+        try:
+            reply = await fut
+        finally:
+            QUESTIONS.pop(qid, None)
+        await emit({"type": "question_done", "id": qid, **reply})
+        return reply
+
+    ctx = ToolContext(cfg=CFG, session=s, approve=approve, emit=emit, models=MODELS, model_id=model_id, ask=ask)
 
     async def worker():
         reply = {"role": "assistant", "model": model_id, "items": []}
@@ -263,6 +276,16 @@ async def approval(aid: str, request: Request):
     return {"ok": bool(fut)}
 
 
+@app.post("/api/answer/{qid}")
+async def answer(qid: str, request: Request):
+    check(request)
+    body = await request.json()
+    fut = QUESTIONS.get(qid)
+    if fut and not fut.done():
+        fut.set_result({"answers": [str(a) for a in body.get("answers", [])], "other": str(body.get("other", ""))})
+    return {"ok": bool(fut)}
+
+
 @app.post("/api/stop/{sid}")
 async def stop(sid: str, request: Request):
     check(request)
@@ -271,6 +294,9 @@ async def stop(sid: str, request: Request):
     for fut in list(APPROVALS.values()):
         if not fut.done():
             fut.set_result((False, False))
+    for fut in list(QUESTIONS.values()):  # a waiting question must not hang a stopped chat
+        if not fut.done():
+            fut.set_result({"answers": [], "other": ""})
     return {"ok": True}
 
 

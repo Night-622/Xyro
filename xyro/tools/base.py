@@ -25,6 +25,8 @@ class ToolContext:
     emit: Callable[[dict], Awaitable[None]]          # push a progress event to the site
     models: Any = None                               # ModelManager (pause/resume around media work)
     model_id: str = ""
+    # (question, options [{label, description}], multi) -> {"answers": [labels], "other": text}
+    ask: Callable[[str, list[dict], bool], Awaitable[dict]] | None = None
 
     @property
     def workspace(self) -> Path:

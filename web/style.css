@@ -151,3 +151,10 @@ details.thinking .body { white-space: pre-wrap; font-size: 13px; border-left: 2p
 #drop-overlay { position: fixed; inset: 0; background: rgba(124, 92, 255, .18); border: 3px dashed var(--accent); display: grid; place-items: center; font-size: 24px; z-index: 10; pointer-events: none; }
 [hidden] { display: none !important; }
 ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: #2b2f3b; border-radius: 6px; }
+/* questions from Xyro */
+.question .q-options { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin: 8px 0; }
+.question .q-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; }
+.question .q-option span { color: var(--dim); font-size: 12px; }
+.question .q-option.picked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.question .row input { flex: 1; min-width: 0; }
+.question .q-said { color: var(--dim); font-size: 13px; margin-top: 6px; }

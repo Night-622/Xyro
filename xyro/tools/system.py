@@ -173,7 +173,36 @@ async def submit_plan(ctx: ToolContext, plan: str) -> ToolResult:
     return ToolResult("The user did not approve the plan. Ask what to change, then revise it.", is_error=True)
 
 
+# --- questions -----------------------------------------------------------------
+async def ask_user(ctx: ToolContext, question: str, options: list[dict], multi_select: bool = False) -> ToolResult:
+    """Pause and ask the user a question with 2-4 clickable options (they can also type an answer)."""
+    if ctx.ask is None:
+        return ToolResult("No one is available to answer questions here; decide yourself and say what you assumed.",
+                          is_error=True)
+    if not 2 <= len(options) <= 4:
+        return ToolResult("Give 2 to 4 options (the user can always type their own answer).", is_error=True)
+    opts = [{"label": str(o.get("label", "")).strip(), "description": str(o.get("description", "")).strip()}
+            for o in options]
+    reply = await ctx.ask(question, opts, bool(multi_select))
+    parts = []
+    if reply.get("answers"):
+        parts.append("The user chose: " + ", ".join(reply["answers"]))
+    if reply.get("other", "").strip():
+        parts.append("The user wrote: " + reply["other"].strip())
+    return ToolResult("\n".join(parts) or "The user didn't answer (they may have stopped the chat).",
+                      is_error=not parts)
+
+
 TOOLS = [
+    Tool("ask_user", "Ask the user a question when you need their decision or a missing detail. Give 2-4 short "
+         "options; the user can also type their own answer. Don't ask what you can find out yourself.",
+         params(["question", "options"], question=s("the question, ending with ?"),
+                options={"type": "array", "minItems": 2, "maxItems": 4, "items": {"type": "object", "properties": {
+                    "label": {"type": "string", "description": "1-5 words"},
+                    "description": {"type": "string", "description": "what this choice means"}},
+                    "required": ["label"]}},
+                multi_select={"type": "boolean", "description": "let the user pick more than one"}),
+         ask_user, read_only=True),
     Tool("run_command", "Run a PowerShell command on the user's PC (build, test, git, install, run scripts). "
          "Always asks the user first.",
          params(["command"], command=s("PowerShell command"), cwd=s("working folder (default Xyro Files)"),

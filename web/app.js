@@ -215,9 +215,43 @@ function handle(v, prog, ev) {
     case "heartbeat": if (prog.dataset.base) { prog.textContent = `${prog.dataset.base} · ${fmtTime(ev.elapsed)}`; v.body.append(prog); } break;
     case "error": v.body.append(el("div", "error", ev.text)); break;
     case "busy": busyCard(v, ev); break;
+    case "question": questionCard(v, ev); break;
   }
   scrollDown();
 }
+function questionCard(v, ev) {
+  const c = el("div", "approval question");
+  c.append(el("h4", null, "❓ " + ev.question));
+  const opts = el("div", "q-options");
+  const picked = new Set();
+  const send = async (answers, other) => {
+    c.querySelectorAll("button, input").forEach((b) => (b.disabled = true));
+    c.classList.add("done");
+    const said = [...answers, other].filter(Boolean).join(" · ");
+    c.append(el("div", "q-said", `You answered: ${said || "(nothing)"}`));
+    await api(`/api/answer/${ev.id}`, { method: "POST", body: JSON.stringify({ answers, other }) });
+  };
+  for (const o of ev.options) {
+    const b = el("button", "q-option");
+    b.append(el("strong", null, o.label));
+    if (o.description) b.append(el("span", null, o.description));
+    b.onclick = () => {
+      if (!ev.multi) return send([o.label], "");
+      picked.has(o.label) ? picked.delete(o.label) : picked.add(o.label);
+      b.classList.toggle("picked", picked.has(o.label));
+    };
+    opts.append(b);
+  }
+  c.append(opts);
+  const row = el("div", "row");
+  const other = el("input"); other.placeholder = "Or type your own answer…";
+  const go = el("button", "primary", ev.multi ? "Send" : "Send answer");
+  go.onclick = () => send([...picked], other.value.trim());
+  other.onkeydown = (e) => { if (e.key === "Enter") go.click(); };
+  row.append(other, go);
+  c.append(row); v.body.append(c); v.textEl = null; scrollDown(true);
+}
+
 function busyCard(v, ev) {
   const box = el("div", "error busy");
   box.append(el("div", null, `${ev.model} is busy with “${ev.title}”. Only one model fits in memory, so your message wasn't sent.`));
