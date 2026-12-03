@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import config
+from . import config, personality
 from .agent import Agent
 from .agents import list_agents
 from .models import ModelError, ModelManager
@@ -35,6 +35,7 @@ from .prompt import chat_context
 from .tools.system import list_skills
 
 CFG = config.load()
+personality.apply(CFG)            # each model's chosen name (Settings → Personality)
 MODELS = ModelManager(CFG)
 AGENT = Agent(CFG, MODELS)
 WEB = config.ROOT / "web"
@@ -106,8 +107,26 @@ async def models():
     return {"default": CFG.default_model, "status": MODELS.status(), "workspace": str(CFG.workspace),
             "models": [{"id": m.id, "display": m.display, "command": m.command, "role": m.role,
                         "available": m.available(), "media": m.media,
+                        "greeting": (personality.persona(CFG, m.id) or {}).get("first_words", ""),
                         "vision": bool(m.vision and m.vision.is_file()), "kind": m.kind}
                        for m in CFG.models.values()]}
+
+
+@app.get("/api/settings")
+async def get_settings(request: Request):
+    check(request)
+    return personality.settings(CFG)
+
+
+@app.post("/api/settings")
+async def set_settings(request: Request):
+    check(request)
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(400, "send a JSON object")
+    new = personality.save_settings(CFG, body)
+    personality.apply(CFG)               # names change at once
+    return new
 
 
 @app.get("/api/skills")

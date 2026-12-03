@@ -1,6 +1,6 @@
 // Drives the running Xyro site in headless Edge (Chrome DevTools Protocol) and checks things a person
 // would do with the mouse. Needs the site running:  node scripts/ui_check.mjs
-// Only some checks:  node scripts/ui_check.mjs chat   or   node scripts/ui_check.mjs design
+// Only some checks:  node scripts/ui_check.mjs chat | design | settings
 // Another address:   set XYRO_SITE=http://127.0.0.1:8899/
 // Prints PASS/FAIL per check; exit code 1 if any failed.
 import { spawn } from "node:child_process";
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const SITE = process.env.XYRO_SITE || "http://127.0.0.1:8800/";
-const ONLY = process.argv[2] || "";             // "", "chat" or "design"
+const ONLY = process.argv[2] || "";             // "", "chat", "design" or "settings"
 const EDGE = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const PORT = 9333;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -63,6 +63,7 @@ try {
 
   if (!ONLY || ONLY === "chat") await chatChecks();
   if (!ONLY || ONLY === "design") await designChecks();
+  if (!ONLY || ONLY === "settings") await settingsChecks();
 } catch (e) {
   check("ui_check ran", false, String(e));
 } finally {
@@ -152,4 +153,25 @@ async function designChecks() {
     await call("DELETE", `/api/design/project/${p}`);
     await js(`localStorage.removeItem("xyro.design.project")`);
   }
+}
+
+async function settingsChecks() {
+  // Settings → Personality: on shows each model's chosen name; off brings the plain names back.
+  await open(1300);
+  const names = () => js(`[...document.querySelectorAll("#model-picker .model .name")].map((n) => n.textContent).join(",")`);
+  await clickAt("#open-settings");
+  const shown = await until(`!document.querySelector("#settings-panel").hidden && document.querySelector("#set-personality") !== null`);
+  check("Settings panel opens", shown);
+  const wasOn = await js(`document.querySelector("#set-personality").checked`);
+  check("Personality is on by default", wasOn);
+  const onNames = await names();
+  check("Personality on: chosen names in the model picker", onNames.includes("Nyx") && onNames.includes("Elara"), onNames);
+  await clickAt("#set-personality");
+  await until(`document.querySelector("#settings-status").textContent.includes("off")`);
+  const offNames = await names();
+  check("Personality off: plain names come back", offNames.includes("Xyro Nano") && !offNames.includes("Nyx"), offNames);
+  await clickAt("#set-personality");                 // leave it as the owner had it
+  await until(`document.querySelector("#settings-status").textContent.includes("on")`);
+  const again = await names();
+  check("Personality back on", again.includes("Nyx"), again);
 }

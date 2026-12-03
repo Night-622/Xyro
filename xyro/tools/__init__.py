@@ -6,16 +6,20 @@ DESIGN_ONLY = {"design_frame"}     # only in chats started from the Design page
 
 
 # Helpers work alone on one task: they can't start helpers, ask the user, plan, or change Xyro itself.
-HELPER_BANNED = {"agent", "save_agent", "ask_user", "submit_plan", "propose_change"}
+HELPER_BANNED = {"agent", "save_agent", "ask_user", "submit_plan", "propose_change", "feel"}
+PERSONALITY_ONLY = {"feel"}     # only while Personality is on (Settings)
 
 
-def tools_for(model_media: bool, plan_mode: bool, helper: bool = False, design_chat: bool = False) -> list[Tool]:
+def tools_for(model_media: bool, plan_mode: bool, helper: bool = False, design_chat: bool = False,
+              personality: bool = False) -> list[Tool]:
     """Media tools only for Xyro / Max / Ultra; planning mode only gets look-but-don't-touch tools."""
     out = []
     for t in ALL_TOOLS.values():
         if helper and t.name in HELPER_BANNED:
             continue
         if t.name in DESIGN_ONLY and not design_chat:
+            continue
+        if t.name in PERSONALITY_ONLY and not personality:
             continue
         if t.media and not model_media:
             continue

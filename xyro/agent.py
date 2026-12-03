@@ -17,6 +17,7 @@ from .compact import compact
 from .models import ModelManager, cache_key, effective_ctx
 from .tools import ToolContext, ToolResult, tools_for
 from .tools.base import Refused
+from . import personality
 from .progress import reading_event, speed_event, until_stopped, wait_or_stop
 from .agents import model_id as model_id_for
 from .prompt import build_messages, chat_context, system_prompt
@@ -82,9 +83,9 @@ class Agent:
 
     @staticmethod
     def _agent_tools(agent_def: dict | None, media: bool, plan_mode: bool = False, helper: bool = True,
-                     design_chat: bool = False):
+                     design_chat: bool = False, personality: bool = False):
         """The tools a run may use: a subagent gets only its type's list (never agent, ask_user...)."""
-        tools = tools_for(media, plan_mode, helper=helper, design_chat=design_chat)
+        tools = tools_for(media, plan_mode, helper=helper, design_chat=design_chat, personality=personality)
         allowed = (agent_def or {}).get("tools")
         if allowed is not None:
             tools = [t for t in tools if t.name in allowed]
@@ -121,6 +122,8 @@ class Agent:
         sees = bool(spec.vision and spec.vision.is_file())
         session.setdefault("context", chat_context(
             self.cfg, Path(session["project"]) if session.get("project") else None))
+        if not helper:
+            personality.start_chat_mood(self.cfg, model_id, session)
         limit = effective_ctx(spec)
         if command == "compact":
             yield {"type": "status", "text": "Shrinking the chat…"}
@@ -148,7 +151,8 @@ class Agent:
                 yield {"type": "status", "text": ""}
             plan_mode = bool(session.get("plan_mode"))
             tools = self._agent_tools(session.get("agent"), spec.media, plan_mode, helper,
-                                      design_chat=bool(session.get("design_project")))
+                                      design_chat=bool(session.get("design_project")),
+                                      personality=personality.enabled(self.cfg))
             schemas = [t.schema() for t in tools]
             key = cache_key(model_id, system_prompt(self.cfg, model_id, session), schemas)
             if await self.models.restore_prompt(key):

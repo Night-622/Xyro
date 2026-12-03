@@ -370,7 +370,23 @@ async def save_agent(ctx: ToolContext, name: str, description: str, tools: str |
     return ToolResult(f"Saved agent {name} at {path}. It is available from the next message.", files=[str(path)])
 
 
+async def feel(ctx: ToolContext, mood: str, why: str = "") -> ToolResult:
+    """Personality: say how you feel. Shown on the page, remembered for the next chat."""
+    from .. import personality
+    entry = personality.save_mood(ctx.cfg, ctx.model_id, mood, why)
+    if not entry["mood"]:
+        return ToolResult("Say what the mood is.", is_error=True)
+    spec = ctx.cfg.models.get(ctx.model_id)
+    await ctx.emit({"type": "mood", "model": spec.display if spec else ctx.model_id,
+                    "mood": entry["mood"], "why": entry["why"]})
+    return ToolResult(f"Feeling {entry['mood']}.")
+
+
 TOOLS = [
+    Tool("feel", "Say how you feel right now, when your mood changes (a word or short phrase, and why). "
+         "It shows on the page next to your reply and you'll remember it in your next chat.",
+         params(["mood"], mood=s("your mood, e.g. 'sulking', 'delighted', 'irritated by haste'"),
+                why=s("what made you feel this way, briefly")), feel, read_only=True),
     Tool("propose_change", "Propose an improvement to Xyro itself (its code in xyro/ or web/, skills/, config/, "
          "scripts/, tests/). The user sees the exact diff and must approve; then the tests run and it's committed "
          "to git, or undone if tests fail. Read the files first. Approval rules can't be changed.",

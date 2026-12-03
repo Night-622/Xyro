@@ -35,8 +35,9 @@ function renderModels(status = {}) {
 }
 function updateHint() {
   const m = state.models.find((x) => x.id === state.model); if (!m) return;
-  const slow = m.id === "xyro-ultra" ? "Ultra is huge: about 1 minute to load, minutes to read your message, then about 11 s per word. Best for big jobs you can leave running." :
+  const slow = m.id === "xyro-ultra" ? "Ultra is huge: about 1 minute to load, minutes to read your message, then about 4 s per word. Best for big jobs you can leave running." :
                m.id === "xyro-max" ? "Max streams from disk: slower, but deep." : "";
+  $("#greeting").textContent = m.greeting ? `${m.display}: “${m.greeting}”` : "";
   $("#hint").textContent = [slow, m.media ? "Can make images, video and 3D." : "", m.vision ? "Can see images." : ""].filter(Boolean).join("  ");
 }
 
@@ -166,7 +167,7 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   if (action === "palette") $("#palette").hidden ? openPalette() : closePalette();
   else if (action === "sidebar") toggleSidebar();
-  else if (action === "close") { if (!$("#palette").hidden) closePalette(); else { $("#keys-panel").hidden = true; $("#files-panel").hidden = true; document.body.classList.remove("side-open"); } }
+  else if (action === "close") { if (!$("#palette").hidden) closePalette(); else { $("#keys-panel").hidden = true; $("#files-panel").hidden = true; $("#settings-panel").hidden = true; document.body.classList.remove("side-open"); } }
   else if (action === "new") newChat();
   else if (action === "prev") stepChat(-1);
   else if (action === "next") stepChat(1);
@@ -229,6 +230,7 @@ function replay(v, it) {
   else if (it.type === "tool_start") toolStart(v, it);
   else if (it.type === "tool_end") toolEnd(v, it);
   else if (it.type === "error") v.body.append(el("div", "error", it.text));
+  else if (it.type === "mood") moodLine(v, it);
 }
 
 // ---------- rendering ----------
@@ -262,7 +264,12 @@ function argSummary(name, a) {
   for (const k of keys) if (a && a[k]) return String(a[k]);
   return a ? JSON.stringify(a) : "";
 }
+function moodLine(v, ev) {
+  v.body.append(el("div", "mood", `💭 ${ev.model} feels ${ev.mood}${ev.why ? ` (${ev.why})` : ""}`));
+  v.textEl = null; v.text = "";
+}
 function toolStart(v, ev) {
+  if (ev.name === "feel") { v.tools[ev.id] = "hidden"; return; }   // shown as a mood line instead
   const d = el("details", "tool"); const sum = el("summary");
   sum.append(el("span", "spinner"), el("span", "tname", ev.name), el("span", "targ", argSummary(ev.name, ev.args)));
   d.append(sum); const pre = el("div", "tout", JSON.stringify(ev.args, null, 2)); d.append(pre);
@@ -270,6 +277,7 @@ function toolStart(v, ev) {
 }
 function toolEnd(v, ev) {
   let d = v.tools[ev.id];
+  if (d === "hidden" || ev.name === "feel") return;
   if (!d) { toolStart(v, { id: ev.id, name: ev.name, args: {} }); d = v.tools[ev.id]; }
   d.querySelector(".spinner")?.replaceWith(el("span", null, ev.ok ? "✓" : "✗"));
   if (!ev.ok) d.classList.add("err");
@@ -393,7 +401,7 @@ async function send(text, opts = {}) {
   const files = state.attachments.map((a) => a.path);
   if (!text && !files.length) return;
   if (!opts.command) {
-    const cmd = parseSlash(text, state.skills.map((k) => k.name));
+    const cmd = parseSlash(text, state.skills.map((k) => k.name), state.models);
     if (cmd) {
       $("#input").value = ""; autosize();
       const next = await runSlash(cmd);
@@ -425,6 +433,7 @@ function handle(v, prog, ev) {
     case "thinking": v.think(ev.text); break;
     case "text": v.text += ev.text; v.flush(); break;
     case "turn_end": v.newTurn(); break;
+    case "mood": moodLine(v, ev); break;
     case "tool_start": toolStart(v, ev); setProg(v, prog, `Running ${ev.name}`); break;
     case "tool_end": if (ev.name === "agent") v.helper = null; toolEnd(v, ev); prog.dataset.base = ""; prog.textContent = ""; break;
     case "progress": setProg(v, prog, ev.text); break;
@@ -671,6 +680,24 @@ async function showKeys() {
 }
 $("#open-keys").onclick = showKeys;
 $("#close-keys").onclick = () => { $("#keys-panel").hidden = true; };
+
+// ---------- settings ----------
+async function showSettings() {
+  $("#keys-panel").hidden = true; $("#files-panel").hidden = true; $("#settings-panel").hidden = false;
+  try { const s = await (await api("/api/settings")).json(); $("#set-personality").checked = !!s.personality; } catch {}
+}
+$("#open-settings").onclick = showSettings;
+$("#close-settings").onclick = () => { $("#settings-panel").hidden = true; };
+$("#set-personality").onchange = async (e) => {
+  const on = e.target.checked;
+  $("#settings-status").textContent = "Saving…";
+  try {
+    const r = await api("/api/settings", { method: "POST", body: JSON.stringify({ personality: on }) });
+    if (!r.ok) throw new Error(String(r.status));
+    await loadModels(); updateHint();
+    $("#settings-status").textContent = on ? "Personality is on: each model is itself now." : "Personality is off: plain Xyro models.";
+  } catch { $("#settings-status").textContent = "Couldn't save that."; e.target.checked = !on; }
+};
 $("#key-create").onclick = async () => {
   const r = await api("/api/keys", { method: "POST", body: JSON.stringify({ name: $("#key-name").value.trim() || "key", policy: $("#key-policy").value }) });
   if (!r.ok) return;

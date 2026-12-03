@@ -173,7 +173,7 @@ details.helper summary { cursor: pointer; color: var(--accent2); }
 #pending .pending-head { font-weight: 600; margin-bottom: 6px; }
 #pending .pending-item { border-top: 1px solid color-mix(in srgb, #e0a63a 40%, transparent); padding: 8px 0; }
 #pending pre { max-height: 160px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
-#keys-panel { position: fixed; right: 0; top: 0; bottom: 0; width: min(460px, 100%); background: var(--panel, #15161c); border-left: 1px solid var(--line); padding: 14px; overflow: auto; z-index: 20; }
+#settings-panel, #keys-panel { position: fixed; right: 0; top: 0; bottom: 0; width: min(460px, 100%); background: var(--panel, #15161c); border-left: 1px solid var(--line); padding: 14px; overflow: auto; z-index: 20; }
 #keys-panel .dim, .dim { color: var(--dim); font-size: 13px; }
 .key-new { display: grid; gap: 8px; margin: 10px 0; }
 .key-new input, .key-new select, .key-row select { width: 100%; }
@@ -214,7 +214,7 @@ body.side-hidden #sidebar { display: none; }
   #sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 40; transform: translateX(-100%); transition: transform .18s ease; box-shadow: 0 0 40px rgba(0, 0, 0, .6); }
   body.side-open #sidebar { transform: none; }
   body.side-hidden #sidebar { display: flex; }
-  #files-panel, #keys-panel { position: fixed; inset: 0 0 0 auto; width: 100%; z-index: 45; }
+  #files-panel, #keys-panel, #settings-panel { position: fixed; inset: 0 0 0 auto; width: 100%; z-index: 45; }
 }
 main { position: relative; }
 #jump-latest { position: absolute; right: 24px; bottom: 120px; z-index: 5; border-radius: 999px; padding: 6px 14px; background: var(--panel2); box-shadow: 0 6px 20px rgba(0, 0, 0, .4); }
@@ -223,3 +223,7 @@ main { position: relative; }
 .outline-item { padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
 .outline-item:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .msg.user.flash .bubble { outline: 2px solid var(--accent); transition: outline .3s; }
+.setting { display: flex; gap: 10px; align-items: flex-start; padding: 12px 0; cursor: pointer; }
+.setting input { margin-top: 4px; }
+.mood { margin: 6px 0; font-size: 13px; font-style: italic; color: var(--dim); }
+.greeting { font-style: italic; color: var(--dim); }

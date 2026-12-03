@@ -43,3 +43,11 @@ test("design opens the Design page", () => {
   assert.deepEqual(p("/Design"), { action: "design", arg: "", rest: "" });
   assert.ok(SLASH_HELP.includes("/design"));
 });
+
+test("a model's own chosen command switches to it; old commands still work", () => {
+  const models = [{ id: "xyro-nano", command: "/nyx" }, { id: "xyro", command: "/elara" }];
+  assert.deepEqual(parseSlash("/nyx hi there", [], models), { action: "model", arg: "xyro-nano", rest: "hi there" });
+  assert.deepEqual(parseSlash("/Elara", [], models), { action: "model", arg: "xyro", rest: "" });
+  assert.deepEqual(parseSlash("/nano", [], models), { action: "model", arg: "xyro-nano", rest: "" });
+  assert.equal(parseSlash("/plan", [], [{ id: "xyro", command: "/plan" }]).action, "plan");
+});

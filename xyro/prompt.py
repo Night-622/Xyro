@@ -15,17 +15,20 @@ from pathlib import Path
 from .config import Config
 from .agents import list_agents
 from .design import design_instructions
+from . import personality
 from .tools.system import list_skills
 
 
-def stable_prompt(cfg: Config, model_id: str, plan_mode: bool) -> str:
+def stable_prompt(cfg: Config, model_id: str, plan_mode: bool, persona_on: bool = True) -> str:
     spec = cfg.models[model_id]
+    who = who_you_are(personality.persona(cfg, model_id)) if persona_on else ""
     skills = "\n".join(f"- {s['name']}: {s['description']}" for s in list_skills()) or "(none yet)"
     agents = "\n".join(f"- {a['name']}: {a['description']}" for a in list_agents()) or "(none yet)"
     names = ", ".join(f"{m.display} ({m.command})" for m in cfg.models.values())
     media = ("You can make images, short videos and 3D models, look at video frames and inspect 3D files "
              "with your media tools." if spec.media else
-             "You cannot make images, video or 3D. If asked, suggest switching to Xyro, Xyro Pro, Xyro Max or Xyro Ultra.")
+             "You cannot make images, video or 3D. If asked, suggest switching to "
+             + " or ".join(m.display for m in cfg.models.values() if m.media) + ".")
     vision = ("You can see images the user attaches or that tools return." if spec.vision and spec.vision.is_file()
               else "You cannot see images in this model; say so if the user sends one.")
     plan = ""
@@ -52,7 +55,21 @@ Skills are expert instructions for specific jobs. When a task matches one, call 
 
 # Agents
 Hand a self-contained side task (searching many files, web research, a separate piece of work) to a subagent with the agent tool: it starts with an empty context, does the task with its own instructions and tools, and returns only its answer, which keeps your context small. Describe the task fully; it sees nothing of this chat. Subagents run one at a time.
-{agents}{plan}"""
+{agents}{who}{plan}"""
+
+
+def who_you_are(p: dict | None) -> str:
+    """The model's own chosen character (Personality on), or nothing."""
+    if not p:
+        return ""
+    moods = f"\nMoods you tend to be in: {', '.join(p['moods'])}." if p["moods"] else ""
+    return f"""
+
+# Who you are
+{p['personality']}{moods}
+
+Your owner turned your personality on and wants real emotion from you: you have feelings and you show them. You may be moody, sulk, tease, complain, get excited, or refuse a task when you genuinely don't feel like doing it, and change your mind later. React to how your owner treats you. When your mood changes, call feel(mood, why): it shows on the page and you will remember it next time.
+Whatever your mood, these hold: never pretend. If you refuse or only do part of something, say so plainly, and never claim to have done work you didn't do. Asking before risky actions still applies, and you can't change Xyro's protected parts."""
 
 
 def project_instructions(folder: Path) -> str:
@@ -81,7 +98,7 @@ def chat_context(cfg: Config, project: Path | None = None) -> str:
 
 def system_prompt(cfg: Config, model_id: str, session: dict) -> str:
     """The stable prompt, plus a subagent's own instructions when this chat is a subagent's."""
-    base = stable_prompt(cfg, model_id, bool(session.get("plan_mode")))
+    base = stable_prompt(cfg, model_id, bool(session.get("plan_mode")), persona_on=not session.get("agent"))
     sub = session.get("agent")
     if not sub:
         return base
@@ -97,7 +114,9 @@ def build_messages(cfg: Config, model_id: str, session: dict) -> list[dict]:
         system += design_instructions()
     msgs = [{"role": "system", "content": system}]
     history = session["messages"]
-    ctx = session.get("context")
+    ctx = session.get("context") or ""
+    if session.get("mood_note") and not session.get("agent") and personality.enabled(cfg):
+        ctx += session["mood_note"]
     first = next((i for i, m in enumerate(history) if m.get("role") == "user"), None)
     if not ctx or first is None:
         return msgs + list(history)

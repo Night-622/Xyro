@@ -5,7 +5,7 @@ const EFFORTS = ["low", "medium", "high", "max"];
 
 export const SLASH_HELP = [
   "**Commands**",
-  "- `/nano` `/xyro` `/pro` `/max` `/ultra` — switch model (add a message after it to send one)",
+  "- `/nano` `/xyro` `/pro` `/max` `/ultra`, or a model's own name such as `/nyx` — switch model (add a message after it to send one)",
   "- `/plan` — turn Plan mode on or off",
   "- `/effort low|medium|high|max` — how long it thinks",
   "- `/compact` — shrink this chat into a summary",
@@ -18,7 +18,7 @@ export const SLASH_HELP = [
   "- `/help` — this list",
 ].join("\n");
 
-export function parseSlash(text, skillNames = []) {
+export function parseSlash(text, skillNames = [], models = []) {
   const t = (text || "").trim();
   if (!t.startsWith("/")) return null;
   const m = t.match(/^\/([\w-]+)\s*([\s\S]*)$/);
@@ -34,6 +34,9 @@ export function parseSlash(text, skillNames = []) {
   }
   if (key === "project") return { action: "project", arg: rest, rest: "" };
   if (key === "design") return { action: "design", arg: "", rest };
+  // a model's own chosen command (Personality), e.g. /nyx
+  const own = models.find((m) => (m.command || "").replace(/^\//, "").toLowerCase() === key);
+  if (own) return { action: "model", arg: own.id, rest };
   if (skillNames.includes(name)) return { action: "skill", arg: name, rest };
   return { action: "unknown", arg: name, rest };
 }

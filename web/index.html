@@ -24,6 +24,7 @@
     <button id="restart" class="wide ghost" title="Restart Xyro to load new code">⟳ Restart Xyro</button>
     <button id="open-keys" class="wide ghost" title="Let other apps use Xyro">🔑 API keys</button>
     <button id="open-files" class="wide ghost">📁 Xyro Files</button>
+    <button id="open-settings" class="wide ghost" title="Personality and other settings">⚙ Settings</button>
     <a id="open-design" class="side-link" href="/design" title="Design screens, pages and graphics on a canvas">🎨 Design</a>
   </aside>
 
@@ -57,6 +58,7 @@
       <div id="welcome">
         <h1>What are we making?</h1>
         <p>Code, files, folders, zips, Roblox scripts. Images, video and 3D with every model except Nano.</p>
+        <p id="greeting" class="greeting"></p>
         <div class="suggestions">
           <button>Make a Roblox script that spawns a part every 2 seconds</button>
           <button>Make a project folder with a README and zip it</button>
@@ -91,6 +93,20 @@
     <div id="files-path"></div>
     <div id="files-list"></div>
     <div id="file-preview"></div>
+  </aside>
+
+  <aside id="settings-panel" hidden>
+    <div class="panel-head">
+      <strong>Settings</strong>
+      <button id="close-settings" class="icon" title="Close">✕</button>
+    </div>
+    <label class="setting">
+      <input type="checkbox" id="set-personality">
+      <span><strong>Personality</strong><br>
+        <span class="dim">Each model uses the name and character it chose for itself, shows its moods and remembers them,
+          and may sulk or refuse when it feels like it. Off: the plain Xyro models (Xyro Nano, Xyro, Xyro Pro, Xyro Max, Xyro Ultra).</span></span>
+    </label>
+    <p id="settings-status" class="dim"></p>
   </aside>
 
   <aside id="keys-panel" hidden>

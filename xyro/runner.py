@@ -56,7 +56,7 @@ def record(reply: dict, ev: dict) -> None:
             items[-1]["text"] += ev["text"]
         else:
             items.append({"type": t, "text": ev["text"]})
-    elif t in ("tool_start", "tool_end", "error"):
+    elif t in ("tool_start", "tool_end", "error", "mood"):
         items.append({k: v for k, v in ev.items()})
 
 
