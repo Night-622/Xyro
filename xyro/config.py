@@ -41,10 +41,18 @@ class ModelSpec:
         f = self.main_file()
         if f is None:
             return False
+        parts = [f]
         if self.file.is_dir():  # split model: every shard must be fully downloaded
             import re
             m = re.search(r"-of-(\d+)\.gguf$", f.name)
-            if m and len(list(self.file.glob("*-of-*.gguf"))) < int(m.group(1)):
+            parts = sorted(self.file.glob("*-of-*.gguf"))
+            if m and len(parts) < int(m.group(1)):
+                return False
+        for p in parts:  # a file still being copied or downloaded is locked on Windows
+            try:
+                with open(p, "rb"):
+                    pass
+            except OSError:
                 return False
         return True
 

@@ -46,7 +46,7 @@ def system_prompt(cfg: Config, model_id: str, session: dict) -> str:
                 "step-by-step plan and call submit_plan with it. Only after the user approves may you act.")
     return f"""You are {spec.display}, one of the Xyro models ({names}), a local AI assistant running entirely on the user's own Windows PC (RTX 3060 Ti 8 GB, 32 GB RAM, i9-12900KF). Your role: {spec.role}.
 
-Today is {datetime.now():%A %d %B %Y, %H:%M}. OS: {platform.platform()}.
+Today is {datetime.now():%A %d %B %Y}. OS: {platform.platform()}.
 
 # How you work
 - You can do real work with tools: read/write/edit any kind of file, make folders, zip and unzip, search, run PowerShell commands, fetch web pages and search the web, keep a to-do list, load skills, and remember facts.

@@ -62,6 +62,9 @@ class ModelManager:
         ]
         if spec.kind in ("moe", "moe-streamed"):
             a += ["-ngl", "all", "-ot", "exps=CPU"]
+        if spec.kind == "moe-streamed":
+            # Each prompt batch streams the experts from disk once: bigger batches, fewer passes.
+            a += ["-b", "2048", "-ub", "2048"]
         if spec.vision and spec.vision.is_file():
             a += ["--mmproj", str(spec.vision)]
         else:
