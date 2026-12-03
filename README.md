@@ -31,7 +31,7 @@ Add servers to `config/mcp.json` exactly as you would for Claude Code or Claude 
 ```json
 {
   "mcpServers": {
-    "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\Users\you\Projects"] }
+    "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:/Users/you/Projects"] }
   }
 }
 ```
