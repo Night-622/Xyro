@@ -8,13 +8,38 @@ import httpx
 SUMMARY_TAG = "[Summary of the earlier conversation]"
 
 
-def split_for_compaction(messages: list[dict], keep_user_turns: int = 2) -> tuple[list[dict], list[dict]]:
-    """Split into (old, recent). Recent starts at a user message, so tool calls stay with their results."""
-    starts = [i for i, m in enumerate(messages) if m.get("role") == "user"]
-    if len(starts) <= keep_user_turns:
+def _chars(m: dict) -> int:
+    c = m.get("content")
+    n = len(c) if isinstance(c, str) else sum(len(p.get("text", "")) + (1500 if p.get("type") == "image_url" else 0)
+                                              for p in (c or []))
+    return n + sum(len(t["function"].get("arguments", "")) for t in m.get("tool_calls") or [])
+
+
+def _is_summary(m: dict) -> bool:
+    return m.get("role") == "user" and isinstance(m.get("content"), str) and m["content"].startswith(SUMMARY_TAG)
+
+
+def split_for_compaction(messages: list[dict], keep_chars: int) -> tuple[list[dict], list[dict]]:
+    """Split into (old, recent) so recent fits in about `keep_chars` characters.
+
+    The cut is never just before a tool result (it must stay with the call that made it), so it can
+    fall inside one long turn. If the old part would only be an earlier summary, nothing is split.
+    """
+    cuts = [i for i in range(1, len(messages)) if messages[i].get("role") != "tool"]
+    if not cuts:
         return [], list(messages)
-    cut = starts[-keep_user_turns]
-    return list(messages[:cut]), list(messages[cut:])
+    tail, sizes = 0, {}
+    for i in range(len(messages) - 1, 0, -1):
+        tail += _chars(messages[i])
+        sizes[i] = tail
+    fitting = [i for i in cuts if sizes[i] <= keep_chars]
+    cut = fitting[0] if fitting else cuts[-1]
+    old = messages[:cut]
+    if not fitting and sizes.get(1, 0) <= keep_chars:
+        return [], list(messages)
+    if all(_is_summary(m) for m in old) or sum(_chars(m) for m in messages) <= keep_chars:
+        return [], list(messages)
+    return list(old), list(messages[cut:])
 
 
 def _transcript(messages: list[dict], limit_chars: int) -> str:
@@ -46,9 +71,10 @@ async def summarise(base_url: str, old: list[dict], limit_chars: int) -> str:
     return r.json()["choices"][0]["message"]["content"].strip()
 
 
-async def compact(base_url: str, session: dict, ctx_tokens: int, keep_user_turns: int = 2) -> str | None:
+async def compact(base_url: str, session: dict, ctx_tokens: int) -> str | None:
     """Replace older turns with a summary. Returns the summary, or None if there was nothing to shrink."""
-    old, recent = split_for_compaction(session["messages"], keep_user_turns)
+    # Keep about a quarter of the context (~3.5 characters per token) word for word.
+    old, recent = split_for_compaction(session["messages"], keep_chars=int(ctx_tokens * 3.5 * 0.25))
     if not old:
         return None
     summary = await summarise(base_url, old, limit_chars=ctx_tokens * 2)
