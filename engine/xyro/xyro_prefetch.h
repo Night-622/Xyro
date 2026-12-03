@@ -45,5 +45,9 @@ void xyro_touch_ranges(const std::vector<xyro_range> & ranges, int threads);
 // The scheduler eval callback (ggml_backend_sched_eval_callback). Never stops the computation.
 bool xyro_prefetch_cb(ggml_tensor * t, bool ask, void * user_data);
 
+// Stream experts through locked pages instead of the memory map, when this account may lock pages
+// (XYRO_STREAM=0 turns it off, XYRO_STREAM_GB sets the cache size, default 6). Call before the model loads.
+bool xyro_stream_setup(const char * model_path);
+
 xyro_prefetch_stats xyro_prefetch_get_stats();
 void xyro_prefetch_reset();

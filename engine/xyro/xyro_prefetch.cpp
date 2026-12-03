@@ -1,4 +1,5 @@
 #include "xyro_prefetch.h"
+#include "xyro_stream.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -176,6 +177,45 @@ std::set<int> xyro_selected_experts(const ggml_tensor * ids) {
     return out;
 }
 
+xyro_streamer & streamer() {
+    static xyro_streamer s;
+    return s;
+}
+
+namespace {
+void log_stream_stats() {
+    const xyro_stream_stats st = streamer().stats();
+    if (st.layers == 1 || st.layers % 2000 == 0) {
+        std::fprintf(stderr, "xyro stream: %llu layers, %.1f GB read, %.0f%% of pages from the cache, %llu left on the map\n",
+                     (unsigned long long) st.layers, st.bytes_read / 1e9,
+                     100.0 * st.pages_hit / (double) (st.pages_hit + st.pages_read + 1), (unsigned long long) st.refused);
+    }
+}
+}  // namespace
+
+bool xyro_stream_setup(const char * model_path) {
+    const char * off = std::getenv("XYRO_STREAM");
+    if ((off && std::strcmp(off, "0") == 0) || !model_path || !*model_path) {
+        return false;
+    }
+    if (!xyro_stream_available()) {
+        std::fprintf(stderr, "xyro: expert streaming off (this account can't lock pages in memory)\n");
+        return false;
+    }
+    const int n = streamer().index_model(model_path);
+    if (n == 0) {
+        return false;                        // not a MoE model
+    }
+    const char * gb = std::getenv("XYRO_STREAM_GB");
+    const double pool_gb = gb ? std::atof(gb) : 6.0;
+    if (!streamer().start((size_t) (pool_gb * 1024 * 1024 * 1024))) {
+        std::fprintf(stderr, "xyro: expert streaming off (couldn't lock %.1f GB of memory)\n", pool_gb);
+        return false;
+    }
+    std::fprintf(stderr, "xyro: expert streaming on (%d expert tensors, %.1f GB cache)\n", n, pool_gb);
+    return true;
+}
+
 bool xyro_prefetch_cb(ggml_tensor * t, bool ask, void * /*user_data*/) {
     if (ask) {
         if (t->op == GGML_OP_MUL_MAT_ID) {     // learn this layer's expert weights (only those in host memory)
@@ -206,6 +246,15 @@ bool xyro_prefetch_cb(ggml_tensor * t, bool ask, void * /*user_data*/) {
         weights = it->second;
     }
     const std::set<int> experts = xyro_selected_experts(t);
+    if (streamer().started()) {              // locked pages available: no memory map, no page faults
+        std::vector<ggml_tensor *> ws;
+        for (const ggml_tensor * w : weights) ws.push_back(const_cast<ggml_tensor *>(w));
+        if (experts.size() <= MAX_EXPERTS && streamer().load_layer(layer, ws, experts)) {
+            log_stream_stats();
+            return true;
+        }
+        streamer().restore(ws);              // long prompt or refused: this layer reads the memory map
+    }
     std::vector<xyro_range> ranges = xyro_expert_ranges(weights, experts);
     std::vector<xyro_range> done;
     {

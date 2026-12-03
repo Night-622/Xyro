@@ -38,6 +38,9 @@ int main(int argc, char ** argv) {
         params.cb_eval_user_data = nullptr;
         std::fprintf(stderr, "xyro: expert prefetch on\n");
     }
+    if (params.cb_eval == xyro_prefetch_cb) {
+        xyro_stream_setup(params.model.path.c_str());
+    }
     llama_backend_init();
     llama_numa_init(params.numa);
     const int result = llama_server(params, argc, argv);
