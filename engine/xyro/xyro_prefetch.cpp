@@ -247,13 +247,25 @@ bool xyro_prefetch_cb(ggml_tensor * t, bool ask, void * /*user_data*/) {
     }
     const std::set<int> experts = xyro_selected_experts(t);
     if (streamer().started()) {              // locked pages available: no memory map, no page faults
-        std::vector<ggml_tensor *> ws;
-        for (const ggml_tensor * w : weights) ws.push_back(const_cast<ggml_tensor *>(w));
-        if (experts.size() <= MAX_EXPERTS && streamer().load_layer(layer, ws, experts)) {
-            log_stream_stats();
-            return true;
+        if (t->ne[1] != 1) {
+            // Several words at once (reading a prompt): llama.cpp may copy whole expert tensors, to the GPU
+            // too, so every layer must read the memory map again before anything touches its experts.
+            std::vector<ggml_tensor *> all;
+            {
+                std::lock_guard<std::mutex> lock(mtx);
+                for (auto & kv : weights_by_layer)
+                    for (const ggml_tensor * w : kv.second) all.push_back(const_cast<ggml_tensor *>(w));
+            }
+            streamer().restore(all);
+        } else {
+            std::vector<ggml_tensor *> ws;
+            for (const ggml_tensor * w : weights) ws.push_back(const_cast<ggml_tensor *>(w));
+            if (experts.size() <= MAX_EXPERTS && streamer().load_layer(layer, ws, experts)) {
+                log_stream_stats();
+                return true;
+            }
+            streamer().restore(ws);          // refused: this layer reads the memory map
         }
-        streamer().restore(ws);              // long prompt or refused: this layer reads the memory map
     }
     std::vector<xyro_range> ranges = xyro_expert_ranges(weights, experts);
     std::vector<xyro_range> done;
