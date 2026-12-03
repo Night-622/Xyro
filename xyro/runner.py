@@ -87,6 +87,15 @@ class Runner:
         data = {k: v for k, v in s.items() if k != "stop"}
         (self.chats / f"{s['id']}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
+    def claim_model(self, sid: str, model_id: str, force: bool = False) -> bool:
+        """A running chat's subagent wants another model: allowed only if no other chat is running.
+        force: the chat going back to its own model, which it holds already."""
+        if not force and busy_conflict(self.active, sid, model_id):
+            return False
+        if sid in self.active:
+            self.active[sid] = model_id   # so other chats see which model this one needs now
+        return True
+
     def busy_event(self, other: str) -> dict:
         o = self.sessions.get(other, {})
         return {"type": "busy", "model": self.cfg.models[self.active[other]].display, "session": other,
@@ -197,7 +206,8 @@ class Runner:
 
         ctx = ToolContext(cfg=self.cfg, session=s, approve=approve, emit=emit, models=self.models,
                           model_id=model_id, ask=ask if questions else None,
-                          checkpoint=lambda p: self.checkpoints.save(sid, turn, p))
+                          checkpoint=lambda p: self.checkpoints.save(sid, turn, p),
+                          claim_model=lambda m: self.claim_model(sid, m, force=m == model_id))
 
         async def worker():
             reply = {"role": "assistant", "model": model_id, "items": []}

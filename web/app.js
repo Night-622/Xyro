@@ -406,7 +406,7 @@ function handle(v, prog, ev) {
     case "text": v.text += ev.text; v.flush(); break;
     case "turn_end": v.newTurn(); break;
     case "tool_start": toolStart(v, ev); setProg(v, prog, `Running ${ev.name}`); break;
-    case "tool_end": if (ev.name === "delegate") v.helper = null; toolEnd(v, ev); prog.dataset.base = ""; prog.textContent = ""; break;
+    case "tool_end": if (ev.name === "agent") v.helper = null; toolEnd(v, ev); prog.dataset.base = ""; prog.textContent = ""; break;
     case "progress": setProg(v, prog, ev.text); break;
     case "approval": approvalCard(v, ev); break;
     case "todos": renderTodos(ev.todos); break;

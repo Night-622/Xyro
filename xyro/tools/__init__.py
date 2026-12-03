@@ -5,7 +5,7 @@ ALL_TOOLS: dict[str, Tool] = {t.name: t for t in files.TOOLS + system.TOOLS + me
 
 
 # Helpers work alone on one task: they can't start helpers, ask the user, plan, or change Xyro itself.
-HELPER_BANNED = {"delegate", "ask_user", "submit_plan", "propose_change"}
+HELPER_BANNED = {"agent", "save_agent", "ask_user", "submit_plan", "propose_change"}
 
 
 def tools_for(model_media: bool, plan_mode: bool, helper: bool = False) -> list[Tool]:

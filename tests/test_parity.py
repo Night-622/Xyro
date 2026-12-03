@@ -159,25 +159,46 @@ def test_claude_skills_are_listed(tmp_path, monkeypatch):
 
 
 # --- helper agents --------------------------------------------------------------
-def test_helpers_cannot_delegate_or_ask():
+def test_helpers_cannot_start_agents_or_ask():
     names = {t.name for t in tools_for(model_media=True, plan_mode=False, helper=True)}
     assert "read_file" in names
-    for banned in ("delegate", "ask_user", "submit_plan", "propose_change"):
+    for banned in ("agent", "save_agent", "ask_user", "submit_plan", "propose_change"):
         assert banned not in names
-    assert "delegate" in {t.name for t in tools_for(model_media=True, plan_mode=False)}
+    main = {t.name for t in tools_for(model_media=True, plan_mode=False)}
+    assert {"agent", "save_agent"} <= main and "delegate" not in main   # agent replaced delegate
 
 
-def test_delegate_returns_helper_answer(tmp_path):
+def test_agent_tool_returns_the_subagents_answer(tmp_path):
     ctx, _ = make_ctx(tmp_path)
     got = {}
 
-    async def run_helper(task, read_only):
-        got.update(task=task, read_only=read_only)
+    async def run_helper(agent_def, task):
+        got.update(name=agent_def["name"], task=task)
         return "found 3 files"
 
     ctx.run_helper = run_helper
-    r = run(system.delegate(ctx, "count the .lua files"))
-    assert "found 3 files" in r.text and got == {"task": "count the .lua files", "read_only": True}
+    r = run(system.agent(ctx, "explore", "count the .lua files"))
+    assert not r.is_error and "found 3 files" in r.text
+    assert got == {"name": "explore", "task": "count the .lua files"}
+
+
+def test_agent_tool_unknown_type_lists_the_types(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+
+    async def run_helper(agent_def, task):
+        raise AssertionError("must not run")
+
+    ctx.run_helper = run_helper
+    r = run(system.agent(ctx, "wizard", "do magic"))
+    assert r.is_error and "wizard" in r.text
+    for name in ("explore", "general", "researcher", "designer"):
+        assert name in r.text
+
+
+def test_subagents_cannot_start_subagents(tmp_path):
+    ctx, _ = make_ctx(tmp_path)   # a subagent's context has no run_helper
+    r = run(system.agent(ctx, "explore", "look around"))
+    assert r.is_error
 
 
 # --- web screenshots -----------------------------------------------------------------
