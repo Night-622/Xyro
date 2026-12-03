@@ -179,6 +179,44 @@ async def approval(aid: str, request: Request):
 # --- end approvals ---
 
 
+# --- API keys (managed on the site only) ---------------------------------------------------
+@app.get("/api/keys")
+async def list_keys(request: Request):
+    check(request)
+    return KEYS.list()
+
+
+@app.post("/api/keys")
+async def create_key(request: Request):
+    check(request)
+    body = await request.json()
+    try:
+        record, plain = KEYS.create(str(body.get("name", "")), str(body.get("policy", "deny")))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"record": record, "key": plain}     # the only time the key itself is shown
+
+
+@app.post("/api/keys/{key_id}/revoke")
+async def revoke_key(key_id: str, request: Request):
+    check(request)
+    if not KEYS.revoke(key_id):
+        raise HTTPException(404)
+    return {"ok": True}
+
+
+@app.post("/api/keys/{key_id}/policy")
+async def key_policy(key_id: str, request: Request):
+    check(request)
+    try:
+        ok = KEYS.set_policy(key_id, str((await request.json()).get("policy", "")))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not ok:
+        raise HTTPException(404)
+    return {"ok": True}
+
+
 @app.get("/api/pending")
 async def pending(request: Request):
     """Approvals from API chats, waiting for Michael on the site."""
@@ -302,10 +340,19 @@ async def upload(request: Request, file: UploadFile = File(...)):
     return {"path": str(dest), "name": dest.name, "size": dest.stat().st_size}
 
 
+def _inside(p: Path, root: Path) -> bool:
+    try:
+        p.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
+
+
 @app.get("/api/files")
-async def list_files(path: str = ""):
+async def list_files(request: Request, path: str = ""):
+    check(request)
     root = (CFG.workspace / path).resolve()
-    if not str(root).startswith(str(CFG.workspace.resolve())) or not root.is_dir():
+    if not _inside(root, CFG.workspace) or _inside(root, CFG.workspace / ".xyro") or not root.is_dir():
         raise HTTPException(404)
     items = []
     for p in sorted(root.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
@@ -317,9 +364,12 @@ async def list_files(path: str = ""):
 
 
 @app.get("/file")
-async def get_file(path: str, download: bool = False):
+async def get_file(request: Request, path: str, t: str = "", download: bool = False):
+    # <img>/<video> tags can't send headers, so the page passes its token as ?t=
+    if not secrets.compare_digest(t or request.headers.get("x-xyro-token", ""), TOKEN):
+        raise HTTPException(403, "missing or wrong Xyro token")
     p = Path(path).resolve()
-    inside = str(p).startswith(str(CFG.workspace.resolve()))
+    inside = _inside(p, CFG.workspace) and not _inside(p, CFG.workspace / ".xyro")
     if not p.is_file() or not (inside or str(p) in SERVABLE):
         raise HTTPException(404)
     media = mimetypes.guess_type(p.name)[0] or "application/octet-stream"

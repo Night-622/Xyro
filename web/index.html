@@ -22,6 +22,7 @@
     <nav id="chat-list"></nav>
     <button id="rollback" class="wide ghost" title="Undo the most recent change Xyro made to its own code">↶ Roll back last self-edit</button>
     <button id="restart" class="wide ghost" title="Restart Xyro to load new code">⟳ Restart Xyro</button>
+    <button id="open-keys" class="wide ghost" title="Let other apps use Xyro">🔑 API keys</button>
     <button id="open-files" class="wide ghost">📁 Xyro Files</button>
   </aside>
 
@@ -82,6 +83,26 @@
     <div id="files-path"></div>
     <div id="files-list"></div>
     <div id="file-preview"></div>
+  </aside>
+
+  <aside id="keys-panel" hidden>
+    <div class="panel-head">
+      <strong>API keys</strong>
+      <button id="close-keys" class="icon" title="Close">✕</button>
+    </div>
+    <p class="dim">Other apps (your scripts, VS Code extensions, a Roblox Studio plugin) can use the full Xyro with a key.
+      Base URL <code>http://127.0.0.1:8800/v1</code>. See <code>docs/api.md</code>.</p>
+    <div class="key-new">
+      <input id="key-name" placeholder="Name, e.g. Roblox plugin" maxlength="60">
+      <select id="key-policy" title="What happens when this app's request needs your approval">
+        <option value="deny">Refuse anything that needs approval</option>
+        <option value="ask">Ask me on this site</option>
+        <option value="trusted">Allow writes and commands; ask for deletes</option>
+      </select>
+      <button id="key-create" class="primary">Create key</button>
+    </div>
+    <div id="key-made" hidden></div>
+    <div id="key-list"></div>
   </aside>
 
   <div id="drop-overlay" hidden>Drop files to attach</div>

@@ -121,7 +121,7 @@ function toolEnd(v, ev) {
   d.append(el("div", "tout", ev.text));
   if (ev.files && ev.files.length) v.body.append(fileCards(ev.files));
 }
-function fileURL(p, dl) { return `/file?path=${encodeURIComponent(p)}${dl ? "&download=1" : ""}`; }
+function fileURL(p, dl) { return `/file?path=${encodeURIComponent(p)}&t=${encodeURIComponent(window.XYRO_TOKEN)}${dl ? "&download=1" : ""}`; }
 function fileCards(paths) {
   const box = el("div", "files");
   for (const p of paths) box.append(fileCard(p));
@@ -408,7 +408,7 @@ async function openFiles(abs) {
 }
 async function showDir(rel) {
   state.filesPath = rel;
-  const r = await fetch(`/api/files?path=${encodeURIComponent(rel)}`);
+  const r = await api(`/api/files?path=${encodeURIComponent(rel)}`);
   if (!r.ok) return showDir("");
   const d = await r.json();
   const crumbs = $("#files-path"); crumbs.innerHTML = "";
@@ -465,7 +465,40 @@ $("#stop").onclick = () => state.session && api(`/api/stop/${state.session}`, { 
 $("#new-chat").onclick = newChat;
 $("#attach").onclick = () => $("#file-input").click();
 $("#file-input").onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ""; };
-$("#open-files").onclick = () => openFiles();
+$("#open-files").onclick = () => { $("#keys-panel").hidden = true; openFiles(); };
+// ---------- API keys ----------
+const POLICY_TEXT = { deny: "Refuse anything that needs approval", ask: "Ask me on this site", trusted: "Allow writes and commands; ask for deletes" };
+async function showKeys() {
+  $("#files-panel").hidden = true; $("#keys-panel").hidden = false;
+  const list = await (await api("/api/keys")).json();
+  const box = $("#key-list"); box.replaceChildren();
+  if (!list.length) box.append(el("p", "dim", "No keys yet."));
+  for (const k of list) {
+    const row = el("div", "key-row");
+    const used = k.last_used ? new Date(k.last_used * 1000).toLocaleString() : "never";
+    row.append(el("div", null, `${k.name}`), el("code", null, `${k.prefix}…`), el("div", "dim", `last used: ${used}`));
+    const sel = el("select");
+    for (const [v, label] of Object.entries(POLICY_TEXT)) { const o = el("option", null, label); o.value = v; o.selected = v === k.policy; sel.append(o); }
+    sel.onchange = () => api(`/api/keys/${k.id}/policy`, { method: "POST", body: JSON.stringify({ policy: sel.value }) });
+    const rev = el("button", "danger", "Revoke");
+    rev.onclick = async () => { if (confirm(`Revoke "${k.name}"? Apps using it stop working at once.`)) { await api(`/api/keys/${k.id}/revoke`, { method: "POST" }); showKeys(); } };
+    row.append(sel, rev); box.append(row);
+  }
+}
+$("#open-keys").onclick = showKeys;
+$("#close-keys").onclick = () => { $("#keys-panel").hidden = true; };
+$("#key-create").onclick = async () => {
+  const r = await api("/api/keys", { method: "POST", body: JSON.stringify({ name: $("#key-name").value.trim() || "key", policy: $("#key-policy").value }) });
+  if (!r.ok) return;
+  const { key, record } = await r.json();
+  const made = $("#key-made"); made.hidden = false; made.replaceChildren();
+  made.append(el("strong", null, `New key "${record.name}". Copy it now: it won't be shown again.`));
+  const code = el("code", "key-plain", key); const copy = el("button", null, "Copy");
+  copy.onclick = () => { navigator.clipboard.writeText(key); copy.textContent = "Copied"; };
+  made.append(code, copy);
+  $("#key-name").value = ""; showKeys();
+};
+
 $("#rollback").onclick = async () => {
   if (!confirm("Undo Xyro's most recent change to itself?")) return;
   const r = await (await api("/api/selfedit/rollback", { method: "POST" })).json();
@@ -495,4 +528,5 @@ await loadModels();
 await loadChats();
 try { state.skills = await (await fetch("/api/skills")).json(); } catch {}
 if (state.session) openChat(state.session).catch(newChat);
+if (location.hash === "#keys") showKeys();
 setInterval(refreshStatus, 5000);

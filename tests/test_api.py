@@ -157,3 +157,41 @@ def test_unknown_model_is_404_openai_style(tmp_path):
     r = client.post("/v1/chat/completions", headers=auth(plain), json={
         "model": "gpt-5", "messages": [{"role": "user", "content": "hi"}]})
     assert r.status_code == 404 and r.json()["error"]["code"] == "model_not_found"
+
+
+# --- the site's key management and file serving ----------------------------------------------------
+def site_client(tmp_path, monkeypatch):
+    import xyro.server as srv
+    monkeypatch.setattr(srv, "KEYS", KeyStore(tmp_path / "site-keys.json"))
+    return TestClient(srv.app), srv        # no "with": the site's startup (which stops model servers) doesn't run
+
+
+def test_site_key_management_needs_site_token(tmp_path, monkeypatch):
+    client, srv = site_client(tmp_path, monkeypatch)
+    assert client.post("/api/keys", json={"name": "x"}).status_code == 403
+    assert client.get("/api/keys").status_code == 403
+    h = {"x-xyro-token": srv.TOKEN}
+    made = client.post("/api/keys", headers=h, json={"name": "Roblox", "policy": "ask"}).json()
+    assert made["key"].startswith("xyro_") and made["record"]["policy"] == "ask"
+    listed = client.get("/api/keys", headers=h).json()
+    assert [k["name"] for k in listed] == ["Roblox"] and "hash" not in listed[0] and "key" not in listed[0]
+    assert client.post(f"/api/keys/{made['record']['id']}/policy", headers=h, json={"policy": "trusted"}).status_code == 200
+    assert client.post(f"/api/keys/{made['record']['id']}/revoke", headers=h).status_code == 200
+    assert client.get("/api/keys", headers=h).json() == []
+
+
+def test_file_endpoints_need_the_site_token(tmp_path, monkeypatch):
+    client, srv = site_client(tmp_path, monkeypatch)
+    f = srv.CFG.workspace / "zz-token-test.txt"
+    f.write_text("hello", encoding="utf-8")
+    try:
+        assert client.get("/file", params={"path": str(f)}).status_code == 403
+        assert client.get("/file", params={"path": str(f), "t": srv.TOKEN}).text == "hello"
+        assert client.get("/api/files").status_code == 403
+        assert client.get("/api/files", headers={"x-xyro-token": srv.TOKEN}).status_code == 200
+        private = srv.CFG.workspace / ".xyro" / "api-keys.json"
+        assert client.get("/file", params={"path": str(private), "t": srv.TOKEN}).status_code == 404
+        sibling = srv.CFG.workspace.parent / (srv.CFG.workspace.name + "2") / "x.txt"   # "Xyro Files2"
+        assert client.get("/file", params={"path": str(sibling), "t": srv.TOKEN}).status_code == 404
+    finally:
+        f.unlink(missing_ok=True)

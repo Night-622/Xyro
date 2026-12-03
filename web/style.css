@@ -32,7 +32,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .brand { font-size: 22px; font-weight: 700; letter-spacing: .5px; padding: 2px 6px 10px; display: flex; gap: 10px; align-items: center; }
 .logo { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 16px; }
 .side-label { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin: 8px 6px 0; }
-#chat-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+#chat-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.chat-item, #sidebar > button { flex-shrink: 0; }   /* the list scrolls; items never squash */
 .chat-item {
   display: flex; align-items: center; gap: 4px; padding: 7px 8px; border-radius: 8px; cursor: pointer;
   color: var(--dim); white-space: nowrap; overflow: hidden;
@@ -170,3 +171,16 @@ details.helper summary { cursor: pointer; color: var(--accent2); }
 #pending .pending-head { font-weight: 600; margin-bottom: 6px; }
 #pending .pending-item { border-top: 1px solid color-mix(in srgb, #e0a63a 40%, transparent); padding: 8px 0; }
 #pending pre { max-height: 160px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+#keys-panel { position: fixed; right: 0; top: 0; bottom: 0; width: min(460px, 100%); background: var(--panel, #15161c); border-left: 1px solid var(--line); padding: 14px; overflow: auto; z-index: 20; }
+#keys-panel .dim, .dim { color: var(--dim); font-size: 13px; }
+.key-new { display: grid; gap: 8px; margin: 10px 0; }
+.key-new input, .key-new select, .key-row select { width: 100%; }
+#key-made { border: 1px solid var(--accent); border-radius: 10px; padding: 10px; margin: 8px 0; display: grid; gap: 8px; }
+.key-plain { word-break: break-all; user-select: all; font-size: 13px; }
+.key-row { border-top: 1px solid var(--line); padding: 10px 0; display: grid; gap: 6px; }
+/* text boxes and drop-downs outside the top bar (keys panel, question cards) */
+#keys-panel input, #keys-panel select, .question input {
+  background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit;
+}
+#keys-panel input:focus, #keys-panel select:focus, .question input:focus { outline: none; border-color: var(--accent); }
+#keys-panel select option { background: var(--panel2); color: var(--text); }

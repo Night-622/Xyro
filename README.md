@@ -48,8 +48,13 @@ fails. **Roll back last self-edit** in the sidebar undoes the newest one, and **
 Xyro can't change its approval rules, and changes too long to show in full are refused.
 
 Status: all four models run, with the fastest measured settings for this PC (see
-[docs/benchmarks.md](docs/benchmarks.md)). Next: API keys so other apps can use the full Xyro, an easier-to-navigate
-site, then the VS Code extension and the Roblox Studio plugin. See [docs/design.md](docs/design.md) for the full plan.
+[docs/benchmarks.md](docs/benchmarks.md)). Next: an easier-to-navigate site, then the VS Code extension and the Roblox Studio plugin. See [docs/design.md](docs/design.md) for the full plan.
+
+## Use Xyro from other apps (API keys)
+Create a key with **🔑 API keys** in the sidebar, then use `http://127.0.0.1:8800/v1` like the OpenAI API:
+your scripts, VS Code extensions (Continue, Cline) and Roblox Studio plugins get the full Xyro, tools and all.
+Each key has its own approval policy (refuse, ask me, or trusted), and deletes or changes to Xyro itself
+always wait for you. Examples in Python, curl and Luau: [docs/api.md](docs/api.md).
 
 ## MCP servers (same format as Claude)
 Add servers to `config/mcp.json` exactly as you would for Claude Code or Claude Desktop, then restart Xyro:
