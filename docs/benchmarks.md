@@ -117,3 +117,58 @@ prompt reading unnecessary, so MTP stays on. Nano writes about twice as fast as 
 MTP makes Xyro slower: its experts live in RAM, so checking the extra guessed tokens costs more than it
 saves. Xyro keeps the original file; the 23 GB MTP download was removed. (A first run right after other
 models read prompts at only 97 tok/s: that was a cold file cache, gone on the next run.)
+
+## Xyro Engine: expert prefetch, page touching and release (2026-12-04)
+
+Ultra needs about 9 GB of experts from the E: NVMe per word. Measured while it writes (before these
+changes): E: delivered 2.1 GB/s and was **idle 59% of the time**, free memory was **0.2 GB**, and the CPU
+took **about 520,000 page faults a second**, spending more time in the Windows kernel (38%) than on the
+math (31%). The disk itself can do 5.2 GB/s with plain reads of expert-sized chunks.
+
+`xyro-server` now hooks llama.cpp's scheduler eval callback (`engine/xyro/xyro_prefetch.cpp`): when a
+layer's router has picked its experts it prefetches them in large reads, 16 helper threads touch their
+pages so the 16 math threads don't each fault per 4 KB, and the previous layer's experts go back to
+Windows' standby cache (free memory now stays at about 4 GB). Answers are identical with it on and off.
+
+| Ultra, 60 words, one-line prompt | Seconds per word |
+|---|---|
+| plain llama-server | 11.7 |
+| Xyro Engine, pinned dense weights (before tonight) | 3.86 |
+| + prefetch | 3.77 |
+| + release used experts | 3.75 |
+| + 4 / 8 / 16 touch threads | 3.83 / 3.53 / **3.43** |
+| 16 touch threads, release off | 3.58 |
+
+Tried and rejected:
+- **Fewer experts per word** (`--override-kv mimo2.expert_used_count=int:N`): 4 experts is 3.7x faster
+  but writes gibberish; 6 is 1.4x faster but misreads the question. Ultra keeps 8.
+- **Flash attention off:** same output, 40x slower.
+- **Max on Xyro Engine's prefetch:** 10.2 tok/s vs 10.8 on llama-server; Max stays on llama-server.
+
+What would go further: the page faults themselves. Reading experts straight into locked memory (no
+memory map) needs Windows' "Lock pages in memory" right for this account (an admin setting, then sign
+out and in).
+
+## Xyro Pro: Qwen3.8's own MTP head (2026-12-04)
+
+| Setting | Writing |
+|---|---|
+| Before | 4.4 tok/s |
+| **MTP head** (`MTP/mtp-Qwen3.8-27B-Q4_0.gguf`, 1.4 GB, loaded with `-md`) | **5.3 tok/s** (51% of guesses kept) |
+
+Pro is dense and half on the CPU, so checking a guessed word costs almost nothing extra: unlike Xyro
+(experts in RAM), MTP pays off here.
+
+## Xyro Ultra: answer quality (2026-12-04)
+
+Ultra's current file (plain Q2_K, 419 GB) is damaged by its compression, with or without Xyro Engine
+(temperature-0 answers are identical on plain llama-server):
+- chat, "Write about 150 words about Roblox." -> "The concept of a is a is a is a is cornerstone of modern
+  life, yet digital-age convenience..." (it never mentions Roblox)
+- plain text, "The capital of France is" -> " Paris. The city is located in the, the north-C"
+- plain text, "Roblox is an online platform where" -> " you can buy and sell Bitcoin and Ethereum."
+
+Plain Q2_K squeezes every tensor equally, including attention and the expert router. Candidates that
+keep the sensitive parts at higher precision (importance-matrix guided) and are also smaller, so faster:
+AesSedai/MiMo-V2.6-Pro-MOPD-GGUF **BPW2.5 (320 GB)** or BPW2.0 (256 GB). Switching needs the owner's OK:
+E: has 85 GB free, so the current E: copy would be replaced (the D: copy stays).
