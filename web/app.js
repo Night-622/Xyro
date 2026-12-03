@@ -171,6 +171,31 @@ document.addEventListener("keydown", (e) => {
   else if (action === "focus") $("#input").focus();
   else if (action === "help") showShortcuts();
 });
+// ---------- long chats: jump to latest, and to your own earlier messages ----------
+$("#messages").addEventListener("scroll", () => {
+  const m = $("#messages");
+  $("#jump-latest").hidden = m.scrollHeight - m.scrollTop - m.clientHeight < 400;
+});
+$("#jump-latest").onclick = () => scrollDown(true);
+$("#outline-btn").onclick = (e) => {
+  e.stopPropagation();
+  const box = $("#outline");
+  if (!box.hidden) { box.hidden = true; return; }
+  box.replaceChildren();
+  const mine = [...document.querySelectorAll("#messages .msg.user")];
+  if (!mine.length) box.append(el("div", "dim pad", "Your messages will be listed here."));
+  mine.forEach((m, i) => {
+    const text = (m.querySelector(".bubble")?.textContent || "(files)").trim();
+    const row = el("div", "outline-item", `${i + 1}. ${text.slice(0, 90)}${text.length > 90 ? "…" : ""}`);
+    row.onclick = () => { box.hidden = true; m.scrollIntoView({ behavior: "smooth", block: "start" }); m.classList.add("flash"); setTimeout(() => m.classList.remove("flash"), 1200); };
+    box.append(row);
+  });
+  box.hidden = false;
+};
+document.addEventListener("click", (e) => { if (!e.target.closest(".outline-wrap")) $("#outline").hidden = true; });
+$("#toggle-side").onclick = () => toggleSidebar();
+$("#reveal").onclick = () => state.filesAbs && api("/api/reveal", { method: "POST", body: JSON.stringify({ path: state.filesAbs }) });
+
 function toggleSidebar() {
   if (matchMedia("(max-width: 800px)").matches) document.body.classList.toggle("side-open");
   else { document.body.classList.toggle("side-hidden"); localStorage.setItem("xyro.sidebar", document.body.classList.contains("side-hidden") ? "hidden" : "shown"); }
@@ -533,6 +558,7 @@ async function showDir(rel) {
   const r = await api(`/api/files?path=${encodeURIComponent(rel)}`);
   if (!r.ok) return showDir("");
   const d = await r.json();
+  state.filesAbs = d.path;
   const crumbs = $("#files-path"); crumbs.innerHTML = "";
   const root = el("a", null, "Xyro Files"); root.onclick = () => showDir(""); crumbs.append(root);
   let acc = "";

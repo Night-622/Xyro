@@ -28,6 +28,7 @@
 
   <main>
     <header id="topbar">
+      <button id="toggle-side" class="icon" title="Show or hide the sidebar (Ctrl+B)">☰</button>
       <div id="model-picker" role="radiogroup" aria-label="Model"></div>
       <div class="controls">
         <label class="ctl" title="How long the model thinks before answering">
@@ -43,6 +44,10 @@
           <input type="checkbox" id="plan-mode"> <span>Plan mode</span>
         </label>
         <span id="model-status" class="status"></span>
+        <div class="outline-wrap">
+          <button id="outline-btn" class="icon" title="Jump to one of your messages in this chat">☷</button>
+          <div id="outline" hidden></div>
+        </div>
       </div>
     </header>
 
@@ -60,6 +65,7 @@
       </div>
     </section>
 
+    <button id="jump-latest" hidden title="Jump to the newest message">↓ Latest</button>
     <div id="todos" hidden></div>
 
     <footer id="composer">
@@ -78,6 +84,7 @@
   <aside id="files-panel" hidden>
     <div class="panel-head">
       <strong>Xyro Files</strong>
+      <button id="reveal" class="icon" title="Open this folder in Explorer">↗</button>
       <button id="close-files" class="icon" title="Close">✕</button>
     </div>
     <div id="files-path"></div>
