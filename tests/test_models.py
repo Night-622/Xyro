@@ -79,3 +79,18 @@ def test_ubatch_and_threads_from_config(tmp_path):
     assert a[a.index("-t") + 1] == "16"
     plain = args(tmp_path, spec(tmp_path, "moe"))
     assert "-ub" not in plain and plain[plain.index("-t") + 1] == "8"
+
+
+def test_restore_only_on_the_first_request(tmp_path, monkeypatch):
+    import asyncio
+    import httpx
+
+    async def no_calls(*a, **k):
+        raise AssertionError("must not ask the server to restore into a warm slot")
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", no_calls)
+    mgr = ModelManager(Config(workspace=tmp_path / "ws"))
+    mgr._cache_folder()
+    assert asyncio.run(mgr.restore_prompt("k.bin")) is False      # nothing saved yet
+    (mgr.cache_dir / "k.bin").write_bytes(b"x")                    # saved after that first request
+    assert asyncio.run(mgr.restore_prompt("k.bin")) is False      # the slot is already warm: don't reload

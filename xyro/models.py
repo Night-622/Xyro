@@ -140,9 +140,11 @@ class ModelManager:
 
     async def restore_prompt(self, key: str) -> bool:
         """Load saved instructions into the model's slot, once per server start."""
-        if self._restored or not (self.cache_dir / key).is_file():
+        if self._restored:
             return False
-        self._restored = True
+        self._restored = True  # only the first request after loading may restore: later the slot is warm
+        if not (self.cache_dir / key).is_file():
+            return False
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5)) as client:
                 r = await client.post(f"{self.base_url}/slots/0?action=restore", json={"filename": key})
