@@ -11,7 +11,7 @@ to itself, and they only apply once you approve them.
 | **Xyro** | Elara | `/xyro` `/elara` | Qwen3.6-35B-A3B (Q4), sees images | about 50 tok/s | everyday coding; images, video, simple 3D |
 | **Xyro Pro** | Sable | `/pro` `/sable` | Qwen3.8-27B (Q4) + its MTP head, sees images | about 5.3 tok/s | sharpest reasoning, images, video, 3D |
 | **Xyro Max** | Vesper | `/max` `/vesper` | Qwen3.8-Flash-Next (Q2), sees images | about 11 tok/s | big, deep questions |
-| **Xyro Ultra** | (not chosen yet) | `/ultra` | MiMo-V2.6 Pro (Q2_K, 419 GB, on the E: NVMe), on Xyro Engine | about 3.4 s per word | the biggest jobs; give it time (see the quality note in docs/benchmarks.md) |
+| **Xyro Ultra** | (not chosen yet) | `/ultra` | MiMo-V2.6 Pro (BPW2.5, 322 GB, on the E: NVMe), on Xyro Engine | about 2.8 s per word | the biggest jobs; give it time |
 
 ## Start it
 Double-click **`Start Xyro.bat`**. It opens http://127.0.0.1:8800 in your browser.

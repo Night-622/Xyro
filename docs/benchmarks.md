@@ -172,3 +172,29 @@ Plain Q2_K squeezes every tensor equally, including attention and the expert rou
 keep the sensitive parts at higher precision (importance-matrix guided) and are also smaller, so faster:
 AesSedai/MiMo-V2.6-Pro-MOPD-GGUF **BPW2.5 (320 GB)** or BPW2.0 (256 GB). Switching needs the owner's OK:
 E: has 85 GB free, so the current E: copy would be replaced (the D: copy stays).
+
+## Xyro Ultra: new file, BPW2.5 (2026-12-04)
+
+Replaced the plain Q2_K (419 GB, damaged answers; still on D:) with AesSedai's importance-guided
+MiMo-V2.6-Pro-MOPD **BPW2.5** (322 GB: dense weights Q6_K, 16 GiB pinned; experts about 2.4 bits).
+
+| One-line prompt, 60 words | Old Q2_K | **BPW2.5** |
+|---|---|---|
+| Writing | 3.43 s per word | **2.82 s per word** |
+| "Write about 150 words about Roblox." | "The concept of a is a is a is a is cornerstone..." | "Roblox is a massive online platform and game creation system that allows users to design, share, and play games created by other users. Launched in 2006, ..." |
+
+## Xyro Engine: expert streaming through locked pages (2026-12-04)
+
+With the "Lock pages in memory" right granted, `xyro-server` keeps a 6 GB pool of locked physical pages
+(AWE) and maps each layer's chosen experts into a window that mirrors the model file, reading missing
+pages with unbuffered parallel reads (`engine/xyro/xyro_stream.cpp`). No page faults, and pages stay as a
+cache. Answers are identical with it on and off.
+
+| | Memory map + prefetch | Streaming |
+|---|---|---|
+| Xyro (35B) fully on the CPU | 3.61 tok/s | **4.47 tok/s** (74% of pages from the cache) |
+| Ultra BPW2.5 | 2.84 s per word | 2.82 s per word (22% from the cache, ~5.4 GB read per word) |
+
+For Ultra the reading still waits for each layer's router, so disk and math take turns (about 1.9 GB/s
+effective of the drive's 5.2). Next: guess the next layer's experts early and read them while the
+current layer computes.

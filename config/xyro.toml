@@ -73,8 +73,10 @@ media   = true
 [models.xyro-ultra]
 display = "Xyro Ultra"
 command = "/ultra"
-file    = 'E:\XyroModels\xyro-ultra\MiMo-V2.6-Pro-RL-Q2_K'   # split GGUF on the E: NVMe (5.4 GB/s)
-vision  = 'E:\XyroModels\xyro-ultra\mmproj-MiMo-V2.6-Pro-RL-Q8_0.gguf'
+# AesSedai's BPW2.5 (2026-12-04): importance-guided mixed precision, 298 GiB; the plain Q2_K (419 GB, kept on
+# D:\XyroModels\xyro-ultra) gave damaged answers. Dense weights Q6_K (16 GiB, pinned), experts ~2.4 bits.
+file    = 'E:\XyroModels\xyro-ultra\BPW2.5'   # split GGUF on the E: NVMe (5.4 GB/s)
+vision  = 'E:\XyroModels\xyro-ultra\mmproj-MiMo-V2.6-Pro-MOPD-Q8_0.gguf'
 kind    = "moe-streamed"     # 1.02T total, 8 of 384 experts per token, experts streamed from NVMe
 placement = "fit"            # its dense weights alone are 21 GiB, so llama.cpp --fit picks what goes on the GPU
 ubatch  = 4096               # one pass over the experts for a whole prompt
