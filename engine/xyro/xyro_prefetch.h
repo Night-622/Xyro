@@ -42,6 +42,10 @@ std::set<int> xyro_selected_experts(const ggml_tensor * ids);
 // Map every page of the ranges into this process now, using `threads` threads.
 void xyro_touch_ranges(const std::vector<xyro_range> & ranges, int threads);
 
+// Score every expert like the model's router does (w: [n_embd, n_expert] weight, h: n_embd floats,
+// then sigmoid if `sigmoid`, plus the selection bias if given) and return the best k.
+std::set<int> xyro_guess_experts(const ggml_tensor * w, const float * h, const ggml_tensor * bias, bool sigmoid, int k);
+
 // The scheduler eval callback (ggml_backend_sched_eval_callback). Never stops the computation.
 bool xyro_prefetch_cb(ggml_tensor * t, bool ask, void * user_data);
 

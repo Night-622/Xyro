@@ -11,11 +11,17 @@
 // The window mirrors the file: window page p holds file bytes [aligned(off) + p*4096, +4096), so the data
 // of expert e sits at window + (off % 4096) + e * nb2, exactly where the tensor expects it, and pages
 // shared by neighbouring experts hold the same file bytes whoever loaded them.
+//
+// Read-ahead: even and odd layers use separate windows, so while layer L computes, prefetch_layer() can
+// map and start reading the experts layer L+1 is expected to choose; load_layer(L+1) then waits for those
+// reads, keeps the pages it needs and reads only what was missed.
 #include "ggml.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <list>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -37,11 +43,15 @@ uint64_t xyro_window_data_offset(uint64_t off);
 bool xyro_stream_available();
 
 struct xyro_stream_stats {
-    uint64_t layers;       // layers served from the window
-    uint64_t bytes_read;   // bytes read from the drive
-    uint64_t pages_hit;    // pages already in the pool
-    uint64_t pages_read;   // pages read from the drive
-    uint64_t refused;      // layers left on the memory map (too many experts, unknown tensor...)
+    uint64_t layers;          // layers served from the window
+    uint64_t bytes_read;      // bytes read from the drive
+    uint64_t pages_hit;       // pages already in the pool (or already mapped by read-ahead)
+    uint64_t pages_read;      // pages read from the drive by load_layer itself
+    uint64_t refused;         // layers left on the memory map (too many experts, unknown tensor...)
+    uint64_t pages_ahead;     // pages read ahead for a coming layer
+    uint64_t pages_ahead_used;// of those, pages the layer then really needed
+    uint64_t load_us;         // time spent in load_layer
+    uint64_t wait_us;         // of which waiting for reads
 };
 
 class xyro_streamer {
@@ -64,10 +74,15 @@ public:
     // Make `weights` (a layer's expert tensors) read from a window holding the chosen experts.
     // False (and the tensors left as they were) if it can't: unknown tensor, not started, too big.
     bool load_layer(int layer, const std::vector<ggml_tensor *> & weights, const std::set<int> & experts);
+    // Start reading the experts layer `layer` is expected to choose (doesn't wait, doesn't touch the
+    // tensors). Ignored unless `seq` is still the latest load_layer's sequence number.
+    void prefetch_layer(int layer, const std::vector<ggml_tensor *> & weights, const std::set<int> & experts,
+                        uint64_t seq);
+    uint64_t seq() const { return seq_; }
     // Point the tensors back at their original (memory-mapped) data.
     void restore(const std::vector<ggml_tensor *> & weights);
 
-    xyro_stream_stats stats() const { return stats_; }
+    xyro_stream_stats stats();
     void close();
 
 private:
@@ -79,35 +94,61 @@ private:
         int file = -1;
         uint64_t offset = 0;
         void * original = nullptr;    // the memory-mapped data pointer
-        int window = -1;              // which reserved window it uses
+        int checked = 0;              // 1: window bytes matched the map once; -1: never stream it
     };
     struct window_t {
         char * base = nullptr;        // reserved (MEM_PHYSICAL) address range
         uint64_t pages = 0;
         std::vector<int64_t> mapped;  // window page -> pool page, -1 if unmapped
         std::vector<uint64_t> mapped_list;
-        const void * owner = nullptr; // tensor currently shown in this window
+        const void * owner = nullptr; // tensor shown in this window
     };
-    struct page_key_hash {
-        size_t operator()(const std::pair<const void *, uint64_t> & k) const {
+    struct read_t {
+        int file;
+        uint64_t file_off;
+        char * dst;
+        uint64_t bytes;
+    };
+    struct pending_t {
+        int file;
+        void * event;                 // HANDLE
+        std::unique_ptr<unsigned char[]> ov;   // OVERLAPPED
+    };
+    using key_t = std::pair<const void *, uint64_t>;
+    struct key_hash {
+        size_t operator()(const key_t & k) const {
             return std::hash<const void *>()(k.first) ^ (std::hash<uint64_t>()(k.second) * 0x9E3779B97F4A7C15ull);
         }
     };
 
-    int window_for(ggml_tensor * w, uint64_t pages_needed, int slot);
-    void unmap_window(window_t & win);
+    bool prepare(const std::vector<ggml_tensor *> & weights, const std::set<int> & experts,
+                 std::vector<tensor_t *> & ts, uint64_t & pages_wanted);
+    window_t * window_for(int slot, int parity, uint64_t pages_needed);
+    // Map the experts' pages into the windows of `parity` (unmapping pages no longer wanted there);
+    // appends the reads still needed. False if the pool ran out.
+    bool map_experts(int parity, const std::vector<ggml_tensor *> & weights, const std::vector<tensor_t *> & ts,
+                     const std::set<int> & experts, std::vector<read_t> & reads, bool ahead);
+    void unmap_pages(window_t & win, const std::vector<uint64_t> & pages);
+    void unmap_all(window_t & win);
     int64_t take_page(const std::set<int64_t> & pinned);
+    bool issue(const std::vector<read_t> & reads, std::vector<pending_t> & into);
+    bool wait(std::vector<pending_t> & pending);
+    void reset_cache();
 
+    std::mutex mtx_;
     std::vector<file_t> files_;
     std::unordered_map<std::string, tensor_t> tensors_;
-    std::vector<window_t> windows_;
+    std::vector<window_t> windows_;   // index slot * 2 + parity
+    std::vector<pending_t> pending_[2];
+    std::set<uint64_t> ahead_pages_[2];   // pool pages read ahead for the coming layer of each parity
     bool started_ = false;
+    uint64_t seq_ = 0;
+    int last_parity_ = -1;            // parity of the layer currently computing
 
     std::vector<uint64_t> pfns_;      // physical page numbers of the pool
     std::vector<int64_t> free_;       // free pool pages
-    // cache: (tensor, file page) -> pool page, with LRU order
-    std::unordered_map<std::pair<const void *, uint64_t>, std::pair<int64_t, std::list<std::pair<const void *, uint64_t>>::iterator>, page_key_hash> cache_;
-    std::list<std::pair<const void *, uint64_t>> lru_;   // front = most recent
-    std::vector<std::pair<const void *, uint64_t>> owner_of_;   // pool page -> its cache key
-    xyro_stream_stats stats_ = {0, 0, 0, 0, 0};
+    std::vector<uint8_t> mapped_;     // pool page -> currently mapped in some window
+    std::unordered_map<key_t, std::pair<int64_t, std::list<key_t>::iterator>, key_hash> cache_;
+    std::list<key_t> lru_;            // front = most recent
+    xyro_stream_stats stats_ = {};
 };

@@ -7,6 +7,11 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <algorithm>
+#include <cmath>
+#include <condition_variable>
+#include <memory>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -118,6 +123,40 @@ uint64_t release(const std::vector<xyro_range> & ranges) {
 
 }  // namespace
 
+std::set<int> xyro_guess_experts(const ggml_tensor * w, const float * h, const ggml_tensor * bias, bool sigmoid, int k) {
+    std::set<int> out;
+    if (!w || !w->data || !h || k <= 0) {
+        return out;
+    }
+    const int64_t n_embd = w->ne[0], n_exp = w->ne[1];
+    const auto * traits = ggml_get_type_traits(w->type);
+    if (w->type != GGML_TYPE_F32 && (!traits || !traits->to_float)) {
+        return out;
+    }
+    const float * b = (bias && bias->type == GGML_TYPE_F32 && bias->data && bias->ne[0] == n_exp) ? (const float *) bias->data : nullptr;
+    std::vector<float> row((size_t) n_embd);
+    std::vector<std::pair<float, int>> score((size_t) n_exp);
+    for (int64_t e = 0; e < n_exp; e++) {
+        const char * src = (const char *) w->data + e * w->nb[1];
+        const float * r = (const float *) src;
+        if (w->type != GGML_TYPE_F32) {
+            traits->to_float(src, row.data(), n_embd);
+            r = row.data();
+        }
+        double d = 0;
+        for (int64_t i = 0; i < n_embd; i++) d += (double) r[i] * h[i];
+        float sc = (float) d;
+        if (sigmoid) sc = 1.0f / (1.0f + std::exp(-sc));
+        if (b) sc += b[e];
+        score[(size_t) e] = {sc, (int) e};
+    }
+    const int kk = (int) std::min<int64_t>(k, n_exp);
+    std::partial_sort(score.begin(), score.begin() + kk, score.end(),
+                      [](const auto & x, const auto & y) { return x.first > y.first; });
+    for (int i = 0; i < kk; i++) out.insert(score[(size_t) i].second);
+    return out;
+}
+
 int xyro_layer_of(const char * name) {
     if (!name) {
         return -1;
@@ -183,9 +222,131 @@ xyro_streamer & streamer() {
 }
 
 namespace {
+// --- read-ahead: guess the next MoE layer's experts from this layer's router input ------------------
+struct router_t {
+    const ggml_tensor * w = nullptr;      // blk.N.ffn_gate_inp.weight  [n_embd, n_expert]
+    const ggml_tensor * bias = nullptr;   // blk.N.exp_probs_b.bias     [n_expert] (selection bias)
+    bool sigmoid = false;
+};
+std::map<int, router_t> routers;          // learned per layer (under mtx)
+std::map<int, std::set<int>> guessed;     // layer -> the guess made for it
+uint64_t guess_right = 0, guess_total = 0;
+
+struct job_t {
+    int layer;
+    std::vector<float> h;
+    router_t r;
+    std::vector<ggml_tensor *> weights;
+    uint64_t seq;
+    int k;
+};
+std::mutex job_mtx;
+std::condition_variable job_cv;
+std::unique_ptr<job_t> job;               // the newest guess to make (an older one waiting is dropped)
+
+// Walk back from the router's choice to the router itself: its weight, its input, sigmoid and bias.
+router_t find_router(const ggml_tensor * topk, const ggml_tensor ** h) {
+    router_t r;
+    std::vector<const ggml_tensor *> todo{topk};
+    std::set<const ggml_tensor *> seen;
+    for (int steps = 0; !todo.empty() && steps < 64; steps++) {
+        const ggml_tensor * n = todo.back();
+        todo.pop_back();
+        if (!n || !seen.insert(n).second) continue;
+        if (n->op == GGML_OP_MUL_MAT && n->src[0] && std::strstr(n->src[0]->name, "ffn_gate_inp")) {
+            r.w = n->src[0];
+            *h = n->src[1];
+            continue;                     // don't walk into the layer before
+        }
+        if (n->op == GGML_OP_UNARY && ggml_get_unary_op(n) == GGML_UNARY_OP_SIGMOID) r.sigmoid = true;
+        if (n->op == GGML_OP_ADD) {
+            for (int i = 0; i < 2; i++)
+                if (n->src[i] && std::strstr(n->src[i]->name, "exp_probs_b")) r.bias = n->src[i];
+        }
+        for (int i = 0; i < GGML_MAX_SRC; i++)
+            if (n->src[i]) todo.push_back(n->src[i]);
+    }
+    return r;
+}
+
+void guess_worker() {
+    for (;;) {
+        std::unique_ptr<job_t> j;
+        {
+            std::unique_lock<std::mutex> lock(job_mtx);
+            job_cv.wait(lock, [] { return (bool) job; });
+            j = std::move(job);
+        }
+        const std::set<int> g = xyro_guess_experts(j->r.w, j->h.data(), j->r.bias, j->r.sigmoid, j->k);
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            guessed[j->layer] = g;
+        }
+        streamer().prefetch_layer(j->layer, j->weights, g, j->seq);
+    }
+}
+
+bool ahead_on() {
+    static const bool on = [] {
+        // Off by default: on Ultra the guesses were 61% right, so wrong guesses doubled the reading
+        // (4.97 s/word vs 2.84). XYRO_AHEAD=1 turns it on to experiment.
+        const char * v = std::getenv("XYRO_AHEAD");
+        return v && std::strcmp(v, "1") == 0;
+    }();
+    return on;
+}
+
+void guess_next_layer(const ggml_tensor * topk, int layer) {
+    if (!ahead_on()) return;
+    static std::once_flag started;
+    std::call_once(started, [] { std::thread(guess_worker).detach(); });
+    const ggml_tensor * h = nullptr;
+    const router_t here = find_router(topk, &h);
+    std::unique_ptr<job_t> j(new job_t());
+    {
+        std::lock_guard<std::mutex> lock(mtx);
+        if (here.w) routers[layer] = here;
+        auto g = guessed.find(layer);                 // how good was the guess for this layer?
+        if (g != guessed.end()) {
+            for (int e : xyro_selected_experts(topk)) {
+                guess_total++;
+                guess_right += g->second.count(e);
+            }
+            guessed.erase(g);
+        }
+        auto next = routers.upper_bound(layer);       // the next MoE layer (learned on an earlier word)
+        if (next == routers.end() || !h || h->type != GGML_TYPE_F32 || h->ne[1] != 1 || !h->data ||
+            !h->buffer || !ggml_backend_buffer_is_host(h->buffer)) {
+            return;
+        }
+        auto ws = weights_by_layer.find(next->first);
+        if (ws == weights_by_layer.end()) return;
+        j->layer = next->first;
+        j->r = next->second;
+        for (const ggml_tensor * w : ws->second) j->weights.push_back(const_cast<ggml_tensor *>(w));
+    }
+    const char * extra = std::getenv("XYRO_AHEAD_EXTRA");
+    j->k = (int) topk->ne[0] + (extra ? std::atoi(extra) : 0);
+    j->h.assign((const float *) h->data, (const float *) h->data + h->ne[0]);
+    j->seq = streamer().seq();
+    {
+        std::lock_guard<std::mutex> lock(job_mtx);
+        job = std::move(j);
+    }
+    job_cv.notify_one();
+}
+
 void log_stream_stats() {
     const xyro_stream_stats st = streamer().stats();
     if (st.layers == 1 || st.layers % 2000 == 0) {
+        double right;
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            right = 100.0 * guess_right / (double) (guess_total + 1);
+        }
+        std::fprintf(stderr, "xyro read-ahead: guesses %.0f%% right, %.0f%% of pages read ahead were used; "
+                     "%.1f s waiting for the drive of %.1f s loading\n", right,
+                     100.0 * st.pages_ahead_used / (double) (st.pages_ahead + 1), st.wait_us / 1e6, st.load_us / 1e6);
         std::fprintf(stderr, "xyro stream: %llu layers, %.1f GB read, %.0f%% of pages from the cache, %llu left on the map\n",
                      (unsigned long long) st.layers, st.bytes_read / 1e9,
                      100.0 * st.pages_hit / (double) (st.pages_hit + st.pages_read + 1), (unsigned long long) st.refused);
@@ -261,6 +422,7 @@ bool xyro_prefetch_cb(ggml_tensor * t, bool ask, void * /*user_data*/) {
             std::vector<ggml_tensor *> ws;
             for (const ggml_tensor * w : weights) ws.push_back(const_cast<ggml_tensor *>(w));
             if (experts.size() <= MAX_EXPERTS && streamer().load_layer(layer, ws, experts)) {
+                guess_next_layer(t, layer);  // read the next layer's likely experts while this one computes
                 log_stream_stats();
                 return true;
             }

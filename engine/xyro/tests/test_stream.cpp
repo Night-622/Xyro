@@ -87,3 +87,63 @@ TEST(streamer_refuses_tensors_it_does_not_know) {
     CHECK(w->data == original);
     ggml_free(ctx);
 }
+
+TEST(read_ahead_fills_the_next_layer_while_this_one_computes) {
+    if (!xyro_stream_available()) {
+        std::printf("  (skipped: this account can't lock pages in memory)\n");
+        return;
+    }
+    const uint64_t nb2 = 10000, off0 = 12345, off1 = off0 + 4 * nb2 + 777;
+    std::vector<unsigned char> file(off1 + 4 * nb2 + 8192);
+    for (size_t i = 0; i < file.size(); i++) file[i] = (unsigned char) ((i * 2246822519u) >> 11);
+    const std::string path = temp_file_with(file);
+
+    ggml_init_params p = {64 * 1024 * 1024, nullptr, false};
+    ggml_context * ctx = ggml_init(p);
+    ggml_tensor * w0 = ggml_new_tensor_3d(ctx, GGML_TYPE_I8, 100, 100, 4);
+    ggml_tensor * w1 = ggml_new_tensor_3d(ctx, GGML_TYPE_I8, 100, 100, 4);
+    ggml_set_name(w0, "blk.0.ffn_up_exps.weight");
+    ggml_set_name(w1, "blk.1.ffn_up_exps.weight");
+    std::memcpy(w0->data, file.data() + off0, 4 * nb2);
+    std::memcpy(w1->data, file.data() + off1, 4 * nb2);
+
+    xyro_streamer s;
+    CHECK(s.open_file(path) == 0);
+    s.add_tensor("blk.0.ffn_up_exps.weight", 0, off0);
+    s.add_tensor("blk.1.ffn_up_exps.weight", 0, off1);
+    CHECK(s.start(8 * 1024 * 1024));
+    // first use of each tensor is checked against the map, without read-ahead
+    CHECK(s.load_layer(1, {w1}, {0}));
+    CHECK(s.load_layer(0, {w0}, {1}));
+
+    // layer 0 computing: guess layer 1 will want experts 2 and 3
+    s.prefetch_layer(1, {w1}, {2, 3}, s.seq());
+    const xyro_stream_stats before = s.stats();
+    CHECK(before.pages_ahead > 0);
+    CHECK(s.load_layer(1, {w1}, {2, 3}));
+    const xyro_stream_stats after = s.stats();
+    CHECK(after.pages_read == before.pages_read);                  // nothing left to read
+    CHECK(after.pages_ahead_used > 0);
+    CHECK(std::memcmp((const unsigned char *) w1->data + 2 * nb2, file.data() + off1 + 2 * nb2, nb2) == 0);
+    CHECK(std::memcmp((const unsigned char *) w1->data + 3 * nb2, file.data() + off1 + 3 * nb2, nb2) == 0);
+
+    // a wrong guess: the missed expert is read then, and the bytes are right
+    CHECK(s.load_layer(0, {w0}, {2}));
+    s.prefetch_layer(1, {w1}, {1}, s.seq());
+    CHECK(s.load_layer(1, {w1}, {0}));
+    CHECK(std::memcmp((const unsigned char *) w1->data, file.data() + off1, nb2) == 0);
+
+    // a stale guess (another layer loaded since) or one into the current layer's windows is ignored
+    const uint64_t stale = s.seq();
+    CHECK(s.load_layer(0, {w0}, {3}));
+    const uint64_t ahead = s.stats().pages_ahead;
+    s.prefetch_layer(1, {w1}, {3}, stale);
+    s.prefetch_layer(0, {w0}, {0}, s.seq());
+    CHECK(s.stats().pages_ahead == ahead);
+    CHECK(std::memcmp((const unsigned char *) w0->data + 3 * nb2, file.data() + off0 + 3 * nb2, nb2) == 0);
+
+    s.restore({w0, w1});
+    s.close();
+    ggml_free(ctx);
+    std::remove(path.c_str());
+}

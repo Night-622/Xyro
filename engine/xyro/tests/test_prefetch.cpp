@@ -146,3 +146,25 @@ TEST(touching_pages_with_several_threads_stays_inside_the_ranges) {
     }
     CHECK(true);
 }
+
+TEST(guessing_scores_experts_like_the_router) {
+    ggml_init_params p = {1024 * 1024, nullptr, false};
+    ggml_context * ctx = ggml_init(p);
+    ggml_tensor * w = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 2, 4);      // 4 experts, 2 inputs
+    float wv[] = {1, 0,   0, 1,   1, 1,   -1, 0};
+    std::memcpy(w->data, wv, sizeof wv);
+    const float h[] = {2, 1};                                             // logits: 2, 1, 3, -2
+    CHECK(xyro_guess_experts(w, h, nullptr, false, 2) == std::set<int>({0, 2}));
+    CHECK(xyro_guess_experts(w, h, nullptr, true, 1) == std::set<int>({2}));
+    ggml_tensor * bias = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 4);       // bias decides between close ones
+    float bv[] = {0, 0.5f, 0, 0.9f};
+    std::memcpy(bias->data, bv, sizeof bv);
+    // sigmoid: 0.88, 0.73, 0.95, 0.12 -> + bias: 0.88, 1.23, 0.95, 1.02
+    CHECK(xyro_guess_experts(w, h, bias, true, 2) == std::set<int>({1, 3}));
+    ggml_tensor * q = ggml_new_tensor_2d(ctx, GGML_TYPE_F16, 2, 4);       // quantized routers are read too
+    ggml_fp16_t qv[8];
+    for (int i = 0; i < 8; i++) qv[i] = ggml_fp32_to_fp16(wv[i]);
+    std::memcpy(q->data, qv, sizeof qv);
+    CHECK(xyro_guess_experts(q, h, nullptr, false, 2) == std::set<int>({0, 2}));
+    ggml_free(ctx);
+}
