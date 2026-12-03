@@ -192,3 +192,27 @@ def test_design_chat_refuses_unknown_projects_and_frames(site):
     assert c.post("/api/design/chat", headers=h, json={"project": "Obby", "message": "x",
                                                         "frame": "Nope"}).status_code == 404
     assert fake.sessions == []
+
+
+# --- the Design page --------------------------------------------------------------------------------
+WEB = __import__("pathlib").Path(__file__).resolve().parent.parent / "web"
+
+
+def test_design_page_is_served_with_the_token():
+    import xyro.server as srv
+    c = TestClient(srv.app, base_url="http://127.0.0.1")
+    r = c.get("/design")
+    assert r.status_code == 200 and srv.TOKEN in r.text and "__XYRO_TOKEN__" not in r.text
+    assert "/static/design.js" in r.text and "/static/design.css" in r.text
+
+
+def test_the_main_page_links_to_design():
+    assert 'href="/design"' in (WEB / "index.html").read_text(encoding="utf-8")
+
+
+def test_design_html_only_goes_into_sandboxed_iframes():
+    src = (WEB / "design.js").read_text(encoding="utf-8")
+    assert "allow-same-origin" not in src                  # a frame must never be same-origin with the site
+    assert 'sandbox = "allow-scripts"' in src or "setAttribute(\"sandbox\", \"allow-scripts\")" in src
+    assert ".srcdoc" in src
+    assert "innerHTML" not in src and "outerHTML" not in src and "insertAdjacentHTML" not in src

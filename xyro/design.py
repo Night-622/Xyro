@@ -474,6 +474,14 @@ def make_router(store: DesignStore, check: Callable[[Request], None],
             return {**info, "version": v, "html": store.render(p, f, v)}
         return guarded(go)
 
+    @r.put("/api/design/frame/{p}/{f}")
+    async def save(p: str, f: str, request: Request):
+        """Save a frame by hand (pasted HTML, scripts, checks): a new version, like design_frame."""
+        check(request)
+        b = await body(request)
+        device = str(b["device"]) if b.get("device") else None
+        return guarded(lambda: {"version": store.save_frame(p, f, str(b.get("html", "")), device)})
+
     @r.post("/api/design/frame/{p}/{f}/{action}")
     async def frame_action(p: str, f: str, action: str, request: Request):
         check(request)

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Xyro Design</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%237c5cff'/><path d='M9 9l14 14M23 9L9 23' stroke='white' stroke-width='3.5' stroke-linecap='round'/></svg>">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/design.css">
+  <script>window.XYRO_TOKEN = "__XYRO_TOKEN__";</script>
+</head>
+<body class="design">
+  <aside id="sidebar">
+    <div class="brand"><span class="logo">✕</span> Design</div>
+    <a class="side-link" href="/" title="Back to your chats">← Chats</a>
+    <form id="new-project" class="d-new" autocomplete="off">
+      <input id="new-name" placeholder="New project name…" maxlength="80">
+      <button class="primary" title="Make a new design project">+ New</button>
+    </form>
+    <div class="side-label">Projects</div>
+    <nav id="projects"></nav>
+    <label class="d-notes" id="notes-box" hidden>
+      <span class="side-label">Project notes</span>
+      <textarea id="notes" rows="4" maxlength="4000" placeholder="Colours, fonts, brand, who it's for… Xyro follows these in every frame."></textarea>
+    </label>
+  </aside>
+
+  <main>
+    <header id="topbar">
+      <div class="d-title"><strong id="project-name">No project open</strong> <span id="frame-count" class="dim"></span></div>
+      <div class="controls">
+        <div class="d-zoom" role="group" aria-label="Zoom">
+          <button id="zoom-out" class="icon" title="Zoom out (Ctrl + scroll)">−</button>
+          <button id="zoom-reset" class="icon" title="Back to 100%"><span id="zoom-level">100%</span></button>
+          <button id="zoom-in" class="icon" title="Zoom in (Ctrl + scroll)">+</button>
+          <button id="zoom-fit" class="icon" title="Fit every frame on screen">Fit</button>
+        </div>
+        <label class="ctl" title="Which Xyro model designs">Model <select id="model"></select></label>
+        <label class="ctl" title="How long the model thinks before answering">Effort
+          <select id="effort"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option><option value="max">Max</option></select>
+        </label>
+      </div>
+    </header>
+
+    <div id="frame-bar" hidden>
+      <span>Selected: <strong id="sel-name"></strong> <span id="sel-meta" class="dim"></span></span>
+      <span class="d-actions">
+        <button id="f-rename" title="Give this frame a new name">Rename</button>
+        <button id="f-duplicate" title="Make a copy of this frame">Duplicate</button>
+        <button id="f-undo" title="Go back to this frame's previous version">↶ Undo</button>
+        <button id="f-html" title="Download this frame as an .html file">Export HTML</button>
+        <button id="f-png" title="Download a picture of this frame at its real size">Export PNG</button>
+        <button id="f-delete" class="d-danger" title="Delete this frame and its history">Delete</button>
+        <button id="f-close" class="icon" title="Deselect (Esc)">✕</button>
+      </span>
+    </div>
+
+    <section id="canvas" tabindex="0" aria-label="Design canvas: drag to move around, Ctrl + scroll to zoom">
+      <div id="world"></div>
+      <div id="empty" class="d-empty">
+        <h1>What should Xyro design?</h1>
+        <p>Make or pick a project on the left, then describe a screen, page or graphic below.
+          Xyro designs it as live frames you can change, undo and export.</p>
+      </div>
+    </section>
+
+    <div id="cards"></div>
+    <footer id="composer">
+      <div id="reply" hidden></div>
+      <div class="progress" id="progress"></div>
+      <div id="target" hidden>Changing <strong id="target-name"></strong> <button id="target-clear" class="icon" title="Make new frames instead">✕</button></div>
+      <div class="composer-row">
+        <textarea id="input" rows="2" placeholder="Describe a screen, page or graphic…  e.g. a landing page for my Roblox obby, neon style  (Enter to send)"></textarea>
+        <div class="d-opts">
+          <label class="ctl" title="The size of new frames">Device
+            <select id="device"><option value="desktop">Desktop · 1440</option><option value="tablet">Tablet · 768</option><option value="phone">Phone · 390</option></select>
+          </label>
+          <label class="ctl" title="How many different versions to make">Versions
+            <select id="variations"><option>1</option><option>2</option><option selected>3</option><option>4</option></select>
+          </label>
+        </div>
+        <button id="send" class="primary">Design</button>
+        <button id="stop" class="danger" hidden>Stop</button>
+      </div>
+    </footer>
+  </main>
+  <script type="module" src="/static/design.js"></script>
+</body>
+</html>

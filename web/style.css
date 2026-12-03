@@ -23,6 +23,8 @@ button.ghost { background: transparent; }
 button.icon { padding: 6px 9px; background: transparent; border-color: transparent; }
 button.wide { width: 100%; text-align: left; }
 button:disabled { opacity: .45; cursor: not-allowed; }
+a.side-link { flex-shrink: 0; display: block; padding: 7px 12px; border: 1px solid transparent; border-radius: 8px; color: inherit; text-decoration: none; }
+a.side-link:hover { border-color: var(--accent); }
 
 /* sidebar */
 #sidebar {

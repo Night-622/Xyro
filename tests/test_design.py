@@ -152,14 +152,27 @@ def test_every_design_route_needs_the_token(store):
     c = client_for(store)
     calls = [("get", "/api/design/projects"), ("post", "/api/design/projects"), ("get", "/api/design/project/P"),
              ("patch", "/api/design/project/P"), ("delete", "/api/design/project/P"),
-             ("get", "/api/design/frame/P/Hero"), ("post", "/api/design/frame/P/Hero/undo"),
+             ("get", "/api/design/frame/P/Hero"), ("put", "/api/design/frame/P/Hero"),
+             ("post", "/api/design/frame/P/Hero/undo"),
              ("post", "/api/design/frame/P/Hero/rename"), ("post", "/api/design/frame/P/Hero/duplicate"),
              ("post", "/api/design/frame/P/Hero/delete"), ("post", "/api/design/frame/P/Hero/move"),
              ("get", "/api/design/export/P/Hero.html"), ("get", "/api/design/export/P/Hero.png")]
     for method, url in calls:
-        kw = {"json": {}} if method in ("post", "patch") else {}
+        kw = {"json": {"html": PAGE.format("evil")}} if method in ("post", "patch", "put") else {}
         assert getattr(c, method)(url, **kw).status_code == 403, url
     assert store.frame_path("P", "Hero").is_file()               # nothing happened
+    assert store.frame("P", "Hero")["versions"] == [1]
+
+
+def test_a_frame_can_be_saved_by_hand(store):
+    store.create("P")
+    c = client_for(store)
+    r = c.put("/api/design/frame/P/Hand made", headers=H, json={"html": PAGE.format("mine"), "device": "phone"})
+    assert r.status_code == 200 and r.json()["version"] == 1
+    assert store.frame("P", "Hand made")["device"] == "phone"
+    assert c.put("/api/design/frame/P/Hand made", headers=H, json={"html": PAGE.format("v2")}).json()["version"] == 2
+    assert c.put("/api/design/frame/P/a..b", headers=H, json={"html": "x", "device": "watch"}).status_code == 400
+    assert c.put("/api/design/frame/Nope/x", headers=H, json={"html": "x"}).status_code == 404
 
 
 def test_api_projects_and_frames(store):

@@ -1,12 +1,15 @@
 // Drives the running Xyro site in headless Edge (Chrome DevTools Protocol) and checks things a person
 // would do with the mouse. Needs the site running:  node scripts/ui_check.mjs
+// Only some checks:  node scripts/ui_check.mjs chat   or   node scripts/ui_check.mjs design
+// Another address:   set XYRO_SITE=http://127.0.0.1:8899/
 // Prints PASS/FAIL per check; exit code 1 if any failed.
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const SITE = "http://127.0.0.1:8800/";
+const SITE = process.env.XYRO_SITE || "http://127.0.0.1:8800/";
+const ONLY = process.argv[2] || "";             // "", "chat" or "design"
 const EDGE = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const PORT = 9333;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -58,6 +61,18 @@ try {
   ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && pending.has(d.id)) { pending.get(d.id).resolve(d.result || {}); pending.delete(d.id); } };
   await send("Page.enable"); await send("Runtime.enable");
 
+  if (!ONLY || ONLY === "chat") await chatChecks();
+  if (!ONLY || ONLY === "design") await designChecks();
+} catch (e) {
+  check("ui_check ran", false, String(e));
+} finally {
+  ws?.close(); edge.kill();
+  await sleep(500);
+  try { rmSync(profile, { recursive: true, force: true }); } catch {}
+}
+process.exit(results.every(Boolean) ? 0 : 1);
+
+async function chatChecks() {
   // 1. Double-click a chat title, type a new name, press Enter: the chat is renamed.
   await open(1300);
   const sel = "#chat-list .chat-item span";          // the first chat (visible; the list scrolls)
@@ -93,11 +108,48 @@ try {
   await send("Input.dispatchMouseEvent", { type: "mousePressed", x: 650, y: 400, button: "left", clickCount: 1 });
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: 650, y: 400, button: "left", clickCount: 1 });
   check("narrow sidebar closes on a click outside it", await until(`!document.body.classList.contains("side-open")`, 2000));
-} catch (e) {
-  check("ui_check ran", false, String(e));
-} finally {
-  ws?.close(); edge.kill();
-  await sleep(500);
-  try { rmSync(profile, { recursive: true, force: true }); } catch {}
 }
-process.exit(results.every(Boolean) ? 0 : 1);
+
+// 3. Xyro Design: a hand-made frame renders on the canvas, inside a sandbox that can't reach the site.
+async function designChecks() {
+  const project = "ui_check " + (Date.now() % 100000);
+  const marker = "ui-check-" + Date.now();
+  // The frame's own script tries to read the Design page and its token, then reports what it got.
+  const frame = `<!DOCTYPE html><html><body><h1 id="m">${marker}</h1><script>
+    var page, token;
+    try { page = parent.document.title; page = "read"; } catch (e) { page = "blocked"; }
+    try { token = parent.XYRO_TOKEN ? "visible" : "hidden"; } catch (e) { token = "hidden"; }
+    parent.postMessage({ xyroCheck: page, token: token }, "*");
+  </script></body></html>`;
+  // Collect messages from frames from the start of every page load.
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__frameMsgs = []; addEventListener('message', (e) => window.__frameMsgs.push(e.data));" });
+  await send("Emulation.setDeviceMetricsOverride", { width: 1300, height: 900, deviceScaleFactor: 1, mobile: false });
+  await send("Page.navigate", { url: SITE + "design" });
+  const loaded = await until(`!!window.XYRO_TOKEN && !!document.querySelector("#projects")`);
+  check("design page opens", loaded);
+  if (!loaded) return;
+  const call = (method, path, body) => js(`fetch(${JSON.stringify(path)}, { method: ${JSON.stringify(method)},
+    headers: { "x-xyro-token": window.XYRO_TOKEN, "content-type": "application/json" },
+    body: ${body ? JSON.stringify(JSON.stringify(body)) : "undefined"} }).then((r) => r.status)`);
+  const p = encodeURIComponent(project);
+  try {
+    const made = await call("POST", "/api/design/projects", { name: project });
+    const saved = await call("PUT", `/api/design/frame/${p}/Check`, { html: frame, device: "phone" });
+    check("design project and frame made through the API", made === 200 && saved === 200, `status ${made}, ${saved}`);
+    await send("Page.navigate", { url: `${SITE}design?project=${p}` });
+    const rendered = await until(`!!document.querySelector(".frame iframe")?.srcdoc.includes(${JSON.stringify(marker)})`);
+    check("the frame renders on the canvas", rendered);
+    const sandbox = await js(`document.querySelector(".frame iframe")?.getAttribute("sandbox")`);
+    check("the frame is sandboxed with scripts only", sandbox === "allow-scripts", `sandbox="${sandbox}"`);
+    const reported = await until(`window.__frameMsgs.some((m) => m && m.xyroCheck)`);
+    const msg = reported ? await js(`window.__frameMsgs.find((m) => m && m.xyroCheck)`) : null;
+    check("the frame's script ran", reported);
+    check("the frame can't read the page (parent.document)", msg?.xyroCheck === "blocked" && msg?.token === "hidden",
+      JSON.stringify(msg));
+    check("the page can't reach into the frame either (cross-origin)",
+      await js(`document.querySelector(".frame iframe").contentDocument === null`));
+  } finally {
+    await call("DELETE", `/api/design/project/${p}`);
+    await js(`localStorage.removeItem("xyro.design.project")`);
+  }
+}

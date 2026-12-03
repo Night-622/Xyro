@@ -474,6 +474,11 @@ DESIGNS = DesignStore(CFG.workspace / "Designs")
 app.include_router(make_design_router(DESIGNS, check))     # /api/design/... (token on every route)
 
 
+@app.get("/design", response_class=HTMLResponse)
+async def design_page():
+    return (WEB / "design.html").read_text(encoding="utf-8").replace("__XYRO_TOKEN__", TOKEN)
+
+
 @app.post("/api/design/chat")
 async def design_chat(request: Request):
     """A normal chat run, in a design project: Xyro gets the design instructions and design_frame."""
