@@ -5,13 +5,13 @@ which keeps model weights in layers: GPU first, then RAM, then disk. It also has
 Claude-style skills and works with VS Code and Roblox Studio. It can propose changes
 to itself, and they only apply once you approve them.
 
-| Model | Command | Based on | Writing speed | Use it for |
-|-------|---------|----------|---------------|------------|
-| **Xyro Nano** | `/nano` | Qwen3.5-4B MTP (Q4), all on the GPU, sees images | about 106 tok/s | quick tasks, fastest |
-| **Xyro** | `/xyro` | Qwen3.6-35B-A3B (Q4), sees images | about 50 tok/s | everyday coding; images, video, simple 3D (was "Xyro Mini") |
-| **Xyro Pro** | `/pro` | Qwen3.8-27B (Q4), sees images | about 4 tok/s | sharpest reasoning, images, video, 3D (was "Xyro") |
-| **Xyro Max** | `/max` | Qwen3.8-Flash-Next (Q2), sees images | about 11 tok/s | big, deep questions |
-| **Xyro Ultra** | `/ultra` | MiMo-V2.6 Pro (Q2_K, 419 GB, on the E: NVMe), on Xyro Engine | about 4 s per token | the biggest jobs; give it time |
+| Model | Its own name (Personality) | Command | Based on | Writing speed | Use it for |
+|-------|---------|---------|----------|---------------|------------|
+| **Xyro Nano** | Nyx | `/nano` `/nyx` | Qwen3.5-4B MTP (Q4), all on the GPU, sees images | about 106 tok/s | quick tasks, fastest |
+| **Xyro** | Elara | `/xyro` `/elara` | Qwen3.6-35B-A3B (Q4), sees images | about 50 tok/s | everyday coding; images, video, simple 3D |
+| **Xyro Pro** | Sable | `/pro` `/sable` | Qwen3.8-27B (Q4) + its MTP head, sees images | about 5.3 tok/s | sharpest reasoning, images, video, 3D |
+| **Xyro Max** | Vesper | `/max` `/vesper` | Qwen3.8-Flash-Next (Q2), sees images | about 11 tok/s | big, deep questions |
+| **Xyro Ultra** | (not chosen yet) | `/ultra` | MiMo-V2.6 Pro (Q2_K, 419 GB, on the E: NVMe), on Xyro Engine | about 3.4 s per word | the biggest jobs; give it time (see the quality note in docs/benchmarks.md) |
 
 ## Start it
 Double-click **`Start Xyro.bat`**. It opens http://127.0.0.1:8800 in your browser.
@@ -25,7 +25,10 @@ What the site does:
 - **Live progress:** loading %, "reading your message" % with time left, and writing speed, all straight from the model server, with a heartbeat so it never looks frozen.
 - **Saved instructions:** each model reads its long instructions once and saves them to disk, so new chats start fast.
 - **Questions:** Xyro can stop and ask you something with clickable choices.
-- **Helpers:** Xyro can hand a side task (searching, reading lots of files) to a helper with a fresh memory.
+- **Subagents:** Xyro hands side tasks to agents (`explore`, `general`, `researcher`, `designer`, or your own) with a fresh memory, in Claude Code's agent-file format; `/agents` lists them, and agent files from `%USERPROFILE%\.claude\agents` work too.
+- **Xyro Design** (🎨 in the sidebar, or `/design`): describe a page, screen or graphic and Xyro designs it as live HTML frames on a canvas. Change a selected frame by saying what to change, undo per frame, rename, duplicate, export as HTML or PNG. Frames run sandboxed and can't reach the site.
+- **Personality** (on by default, ⚙ Settings): each model chose its own name and character. They show moods, remember them between chats, and may sulk or refuse; they never pretend about what they did, and approvals still apply.
+- **Stop** stops at once: mid-reply, while a model loads or reads, and it ends running commands and image/video makers.
 - **Background commands:** long builds or servers run in the background while Xyro checks on them.
 - **Screenshots:** Xyro can screenshot a web page or a local .html file (headless Edge) and look at it.
 - **Undo:** every reply that changed files gets an **Undo these changes** button.
@@ -33,7 +36,7 @@ What the site does:
 - **Approvals:** anything outside `Documents\Xyro Files` (or the chat's project folder), every delete, every command, every MCP call and every new skill waits for your click. Xyro's own folder and its private data can never be changed by its file tools.
 
 ### Slash commands
-Type `/help` in the message box. `/mini` `/xyro` `/max` `/ultra` switch model, `/plan` toggles Plan mode,
+Type `/help` in the message box. `/nano` `/xyro` `/pro` `/max` `/ultra` (or a model's own name, such as `/nyx`) switch model, `/plan` toggles Plan mode,
 `/effort high` sets effort, `/compact` shrinks the chat, `/clear` starts a new one, `/undo` undoes the last
 file changes, `/skills` lists skills, `/<skill-name> <message>` uses a skill.
 
@@ -48,8 +51,10 @@ click Approve; then the tests run and the change is saved to git as `Xyro self-e
 fails. **Roll back last self-edit** in the sidebar undoes the newest one, and **Restart Xyro** loads new code.
 Xyro can't change its approval rules, and changes too long to show in full are refused.
 
-Status: all four models run, with the fastest measured settings for this PC (see
-[docs/benchmarks.md](docs/benchmarks.md)). Next: an easier-to-navigate site, then the VS Code extension and the Roblox Studio plugin. See [docs/design.md](docs/design.md) for the full plan.
+Status: all five models run, with the fastest measured settings for this PC (see
+[docs/benchmarks.md](docs/benchmarks.md)). Xyro Engine (`engine/`) runs Ultra 3.4x faster than plain llama-server
+(dense weights pinned in RAM, experts prefetched, page-touched and released). Next: the VS Code extension, then
+the Roblox Studio plugin. See [docs/design.md](docs/design.md) for the full plan.
 
 ## Use Xyro from other apps (API keys)
 Create a key with **🔑 API keys** in the sidebar, then use `http://127.0.0.1:8800/v1` like the OpenAI API:
