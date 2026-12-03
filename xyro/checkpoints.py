@@ -8,13 +8,22 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import time
 from pathlib import Path
 
-MAX_DIR_BYTES = 200 * 1024 * 1024  # bigger folders are noted, not copied
+MAX_DIR_BYTES = 200 * 1024 * 1024   # bigger folders are noted, not copied
+MAX_FILE_BYTES = 200 * 1024 * 1024  # same for single files (a 20 GB model must not be copied)
 
 
-def _size(p: Path) -> int:
-    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+def _over(p: Path, limit: int) -> bool:
+    """True as soon as the folder passes `limit` bytes (stops walking early)."""
+    total = 0
+    for f in p.rglob("*"):
+        if f.is_file():
+            total += f.stat().st_size
+            if total > limit:
+                return True
+    return False
 
 
 class Checkpoints:
@@ -41,16 +50,30 @@ class Checkpoints:
         if not path.exists():
             kind = "absent"
         elif path.is_dir():
-            if _size(path) > MAX_DIR_BYTES:
-                kind = "too-big"
+            root = self.root.resolve()
+            if path == root or path in root.parents or _over(path, MAX_DIR_BYTES):
+                kind = "too-big"     # never copy the store into itself, nor huge folders
             else:
                 kind = "dir"
                 shutil.copytree(path, d / backup)
+        elif path.stat().st_size > MAX_FILE_BYTES:
+            kind = "too-big"
         else:
             kind = "file"
             shutil.copy2(path, d / backup)
         entries.append({"path": str(path), "kind": kind, "backup": backup})
         (d / "manifest.json").write_text(json.dumps(entries, indent=1), encoding="utf-8")
+
+    def prune(self, days: int = 30) -> int:
+        """Delete checkpoints of chats untouched for `days` days. Returns how many chats were pruned."""
+        if not self.root.is_dir():
+            return 0
+        cutoff, n = time.time() - days * 86400, 0
+        for chat in self.root.iterdir():
+            if chat.is_dir() and chat.stat().st_mtime < cutoff:
+                shutil.rmtree(chat, ignore_errors=True)
+                n += 1
+        return n
 
     def changed(self, sid: str, turn: int) -> list[str]:
         return [e["path"] for e in self._manifest(sid, turn)]

@@ -62,6 +62,7 @@ def _kill_stray_backends() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _kill_stray_backends()
+    CHECKPOINTS.prune(days=30)
     await HUB.load(config.ROOT / "config" / "mcp.json", log=CFG.workspace / ".xyro" / "mcp.log")
     yield
     await HUB.stop()

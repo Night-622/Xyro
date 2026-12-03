@@ -92,3 +92,56 @@ def test_restore_only_touches_recorded_paths(tmp_path):
     m.write_text(json.dumps(entries))
     cp.restore("s", 1, only=[str(f)])
     assert (victim / "precious.txt").read_text() == "keep me" and f.read_text() == "before"
+
+
+# --- review fix I5: checkpoints must stay cheap and never copy into themselves ---------------
+def test_big_files_are_noted_not_copied(tmp_path, monkeypatch):
+    import xyro.checkpoints as cps
+    monkeypatch.setattr(cps, "MAX_FILE_BYTES", 10)
+    cp, f = Checkpoints(tmp_path / "cp"), tmp_path / "model.gguf"
+    f.write_bytes(b"x" * 100)
+    cp.save("s", 1, f)
+    assert not any((tmp_path / "cp" / "s" / "1").glob("[0-9]*"))   # no backup copy
+    assert cp.changed("s", 1) == [str(f.resolve())]
+
+
+def test_folder_holding_the_store_is_never_copied(tmp_path):
+    ws = tmp_path / "ws"
+    cp = Checkpoints(ws / ".xyro" / "checkpoints")
+    (ws / "a.txt").parent.mkdir(parents=True)
+    (ws / "a.txt").write_text("x")
+    cp.save("s", 1, ws)                       # e.g. make_folder(".") or zip_extract into the workspace
+    assert not (ws / ".xyro" / "checkpoints" / "s" / "1" / "0").exists()
+
+
+def test_make_folder_on_existing_folder_saves_nothing(tmp_path):
+    from xyro.config import Config
+    from xyro.tools.base import ToolContext
+    ws = tmp_path / "Xyro Files"
+    (ws / "proj").mkdir(parents=True)
+    saved = []
+
+    async def approve(*a):
+        return True
+
+    async def emit(ev):
+        pass
+
+    ctx = ToolContext(cfg=Config(workspace=ws), session={}, approve=approve, emit=emit, checkpoint=saved.append)
+    asyncio.run(files.make_folder(ctx, "proj"))
+    assert saved == []
+    asyncio.run(files.make_folder(ctx, "new-one"))
+    assert len(saved) == 1
+
+
+def test_prune_removes_old_checkpoints(tmp_path):
+    import os
+    import time as _t
+    cp, f = Checkpoints(tmp_path / "cp"), tmp_path / "a.txt"
+    f.write_text("x")
+    cp.save("old-chat", 1, f)
+    cp.save("new-chat", 1, f)
+    old = tmp_path / "cp" / "old-chat"
+    os.utime(old, (_t.time() - 40 * 86400, _t.time() - 40 * 86400))
+    assert cp.prune(days=30) == 1
+    assert not old.exists() and (tmp_path / "cp" / "new-chat").exists()

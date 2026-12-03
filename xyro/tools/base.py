@@ -1,6 +1,7 @@
 """The tool framework: what a tool is, the context it runs in, and the approval rules."""
 from __future__ import annotations
 
+import asyncio
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,9 +40,9 @@ class ToolContext:
     checkpoint: Callable[[Path], None] | None = None  # saves a path's old state for Undo
     run_helper: Callable[[str, bool], Awaitable[str]] | None = None  # (task, read_only) -> helper's answer
 
-    def save_checkpoint(self, path: Path) -> None:
-        if self.checkpoint is not None:
-            self.checkpoint(path)
+    async def save_checkpoint(self, path: Path) -> None:
+        if self.checkpoint is not None:       # copying can take a while: keep the site responsive
+            await asyncio.to_thread(self.checkpoint, path)
 
     @property
     def workspace(self) -> Path:
