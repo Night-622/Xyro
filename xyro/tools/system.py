@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import html
+import os
 import re
 import subprocess
 import threading
 import uuid
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -260,6 +261,49 @@ async def ask_user(ctx: ToolContext, question: str, options: list[dict], multi_s
                       is_error=not parts)
 
 
+# --- web page screenshots ------------------------------------------------------------
+def edge_path() -> Path | None:
+    for base in (os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                 os.environ.get("ProgramFiles", r"C:\Program Files")):
+        p = Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+        if p.is_file():
+            return p
+    return None
+
+
+async def web_screenshot(ctx: ToolContext, url: str, width: int = 1280, height: int = 900) -> ToolResult:
+    """Render a web page (or a local .html file) in headless Edge and save a PNG."""
+    url = url.strip()
+    scheme = urlparse(url).scheme.lower()
+    if not scheme or (len(scheme) == 1 and url[1:3] in (":\\", ":/")):   # bare domain or C:\ path
+        url = Path(url).resolve().as_uri() if Path(url).exists() else "https://" + url
+        scheme = urlparse(url).scheme.lower()
+    if scheme not in ("http", "https", "file"):
+        return ToolResult("Only http, https and file addresses can be screenshotted.", is_error=True)
+    edge = edge_path()
+    if edge is None:
+        return ToolResult("Microsoft Edge isn't installed, so I can't take screenshots.", is_error=True)
+    out_dir = ctx.workspace / "screenshots"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"shot-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}.png"
+    profile = ctx.workspace / ".xyro" / "edge-profile"   # its own profile, so an open Edge window doesn't matter
+    w, h = max(200, min(int(width), 3840)), max(200, min(int(height), 4000))
+    cmd = [str(edge), "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+           f"--user-data-dir={profile}", f"--window-size={w},{h}", "--virtual-time-budget=4000",
+           f"--screenshot={out}", url]
+
+    def _run():
+        return subprocess.run(cmd, capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+
+    try:
+        await asyncio.to_thread(_run)
+    except subprocess.TimeoutExpired:
+        return ToolResult("The page took too long to load (60 s).", is_error=True)
+    if not out.is_file() or out.stat().st_size == 0:
+        return ToolResult(f"Edge didn't produce a screenshot of {url}.", is_error=True)
+    return ToolResult(f"Screenshot of {url} saved to {out} ({w}x{h}).", files=[str(out)], images=[str(out)])
+
+
 # --- helper agents ---------------------------------------------------------------
 async def delegate(ctx: ToolContext, task: str, read_only: bool = True) -> ToolResult:
     """Hand a self-contained task to a helper with a fresh context; returns its final answer."""
@@ -277,6 +321,10 @@ TOOLS = [
          "not change anything.",
          params(["task"], task=s("complete instructions for the helper"),
                 read_only={"type": "boolean", "description": "default true"}), delegate),
+    Tool("web_screenshot", "Take a screenshot of a web page or a local .html file (headless Edge). Models that "
+         "can see images get to look at it; use it to check pages you build.",
+         params(["url"], url=s("http(s) address, file:/// URL or local .html path"),
+                width=i("default 1280"), height=i("default 900")), web_screenshot, read_only=True),
     Tool("ask_user", "Ask the user a question when you need their decision or a missing detail. Give 2-4 short "
          "options; the user can also type their own answer. Don't ask what you can find out yourself.",
          params(["question", "options"], question=s("the question, ending with ?"),

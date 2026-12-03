@@ -178,3 +178,22 @@ def test_delegate_returns_helper_answer(tmp_path):
     ctx.run_helper = run_helper
     r = run(system.delegate(ctx, "count the .lua files"))
     assert "found 3 files" in r.text and got == {"task": "count the .lua files", "read_only": True}
+
+
+# --- web screenshots -----------------------------------------------------------------
+def test_screenshot_local_page(tmp_path):
+    import pytest
+    if system.edge_path() is None:
+        pytest.skip("Microsoft Edge is not installed")
+    page = tmp_path / "page.html"
+    page.write_text("<h1 style='color:#7c5cff'>Xyro screenshot test</h1>", encoding="utf-8")
+    ctx, _ = make_ctx(tmp_path)
+    r = run(system.web_screenshot(ctx, page.as_uri(), 800, 600))
+    assert not r.is_error, r.text
+    png = Path(r.images[0])
+    assert png.suffix == ".png" and png.stat().st_size > 1000 and r.files == [str(png)]
+
+
+def test_screenshot_refuses_other_schemes(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    assert run(system.web_screenshot(ctx, "javascript:alert(1)")).is_error
