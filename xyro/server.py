@@ -7,6 +7,8 @@ import mimetypes
 import os
 import secrets
 import shutil
+import subprocess
+import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -22,6 +24,7 @@ from .agent import Agent
 from .models import ModelError, ModelManager
 from .checkpoints import Checkpoints
 from .mcp import HUB
+from .selfedit import rollback
 from .progress import with_heartbeats
 from .prompt import chat_context
 from .tools import ToolContext
@@ -204,8 +207,10 @@ async def chat(request: Request):
     async def emit(ev: dict) -> None:
         await queue.put(ev)
 
+    # --- approvals (protected) ---
+    # Xyro's self-edits can't change this block (see selfedit.py).
     async def approve(title: str, detail: str, kind: str) -> bool:
-        if s.get("auto", {}).get(kind) and kind not in ("delete", "plan"):
+        if s.get("auto", {}).get(kind) and kind not in ("delete", "plan", "self_edit"):
             return True
         aid = uuid.uuid4().hex[:10]
         fut = asyncio.get_running_loop().create_future()
@@ -219,6 +224,7 @@ async def chat(request: Request):
             s.setdefault("auto", {})[kind] = True
         await emit({"type": "approval_done", "id": aid, "approved": ok})
         return ok
+    # --- end approvals ---
 
     async def ask(question: str, options: list[dict], multi: bool) -> dict:
         qid = uuid.uuid4().hex[:10]
@@ -287,6 +293,7 @@ def _sse(ev: dict) -> str:
     return f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
 
 
+# --- approvals (protected) ---
 @app.post("/api/approval/{aid}")
 async def approval(aid: str, request: Request):
     check(request)
@@ -295,6 +302,29 @@ async def approval(aid: str, request: Request):
     if fut and not fut.done():
         fut.set_result((bool(body.get("approved")), bool(body.get("always"))))
     return {"ok": bool(fut)}
+# --- end approvals ---
+
+
+@app.post("/api/selfedit/rollback")
+async def selfedit_rollback(request: Request):
+    check(request)
+    return {"message": await asyncio.to_thread(rollback)}
+
+
+@app.post("/api/restart")
+async def restart(request: Request):
+    """Start a fresh Xyro (to load new code), then quit this one."""
+    check(request)
+    env = {**os.environ, "XYRO_RESTART_DELAY": "2"}
+    subprocess.Popen([sys.executable, "-m", "xyro.server"], cwd=str(config.ROOT), env=env,
+                     creationflags=subprocess.CREATE_NO_WINDOW)
+
+    async def quit_soon():
+        await asyncio.sleep(0.5)
+        await MODELS.shutdown()
+        os._exit(0)
+    asyncio.create_task(quit_soon())
+    return {"ok": True}
 
 
 @app.post("/api/answer/{qid}")
@@ -421,6 +451,9 @@ async def get_file(path: str, download: bool = False):
 
 
 def main() -> None:
+    delay = float(os.environ.pop("XYRO_RESTART_DELAY", "0") or 0)
+    if delay:  # restarting: give the old Xyro time to free the port
+        time.sleep(delay)
     print(f"Xyro is running at http://{CFG.host}:{CFG.port}  (files: {CFG.workspace})")
     uvicorn.run(app, host=CFG.host, port=CFG.port, log_level="warning")
 

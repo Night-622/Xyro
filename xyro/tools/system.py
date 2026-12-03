@@ -304,6 +304,12 @@ async def web_screenshot(ctx: ToolContext, url: str, width: int = 1280, height: 
     return ToolResult(f"Screenshot of {url} saved to {out} ({w}x{h}).", files=[str(out)], images=[str(out)])
 
 
+# --- self-improvement --------------------------------------------------------------
+async def propose_change(ctx: ToolContext, summary: str, changes: list[dict]) -> ToolResult:
+    from ..selfedit import propose   # imported here: selfedit itself uses the tool framework
+    return await propose(ctx, summary, changes)
+
+
 # --- helper agents ---------------------------------------------------------------
 async def delegate(ctx: ToolContext, task: str, read_only: bool = True) -> ToolResult:
     """Hand a self-contained task to a helper with a fresh context; returns its final answer."""
@@ -315,6 +321,17 @@ async def delegate(ctx: ToolContext, task: str, read_only: bool = True) -> ToolR
 
 
 TOOLS = [
+    Tool("propose_change", "Propose an improvement to Xyro itself (its code in xyro/ or web/, skills/, config/, "
+         "scripts/, tests/). The user sees the exact diff and must approve; then the tests run and it's committed "
+         "to git, or undone if tests fail. Read the files first. Approval rules can't be changed.",
+         params(["summary", "changes"], summary=s("one line: what this improves"),
+                changes={"type": "array", "items": {"type": "object", "properties": {
+                    "path": {"type": "string", "description": "path inside Xyro's folder, e.g. xyro/agent.py"},
+                    "content": {"type": "string", "description": "the whole new file (for new or small files)"},
+                    "old_text": {"type": "string", "description": "exact text to replace (must match once)"},
+                    "new_text": {"type": "string", "description": "replacement text"}},
+                    "required": ["path"]}}),
+         propose_change),
     Tool("delegate", "Give a self-contained side task (searching, reading many files, research) to a helper "
          "with a fresh, empty context, and get back only its answer. Keeps your own context small. Describe "
          "the task fully: the helper sees nothing of this chat. read_only (default true) means it can look but "

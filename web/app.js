@@ -157,8 +157,8 @@ function scrollDown(force) {
 
 // ---------- approvals ----------
 function approvalCard(v, ev) {
-  const c = el("div", "approval" + (ev.kind === "plan" ? " plan" : ""));
-  c.append(el("h4", null, (ev.kind === "plan" ? "📋 " : "⚠️ ") + ev.title));
+  const c = el("div", "approval" + (ev.kind === "plan" ? " plan" : "") + (ev.kind === "self_edit" ? " selfedit" : ""));
+  c.append(el("h4", null, (ev.kind === "plan" ? "📋 " : ev.kind === "self_edit" ? "🛠️ " : "⚠️ ") + ev.title));
   c.append(ev.kind === "plan" || ev.kind === "skill" ? md(ev.detail) : el("pre", null, ev.detail));
   const row = el("div", "row");
   const yes = el("button", "primary", ev.kind === "plan" ? "Approve plan" : "Approve");
@@ -170,7 +170,7 @@ function approvalCard(v, ev) {
     await api(`/api/approval/${ev.id}`, { method: "POST", body: JSON.stringify({ approved, always: alw }) });
   };
   yes.onclick = () => answer(true, false); always.onclick = () => answer(true, true); no.onclick = () => answer(false, false);
-  row.append(yes); if (!["delete", "plan"].includes(ev.kind)) row.append(always); row.append(no);
+  row.append(yes); if (!["delete", "plan", "self_edit"].includes(ev.kind)) row.append(always); row.append(no);
   c.append(row); v.body.append(c); v.textEl = null; scrollDown(true);
 }
 
@@ -449,6 +449,19 @@ $("#new-chat").onclick = newChat;
 $("#attach").onclick = () => $("#file-input").click();
 $("#file-input").onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ""; };
 $("#open-files").onclick = () => openFiles();
+$("#rollback").onclick = async () => {
+  if (!confirm("Undo Xyro's most recent change to itself?")) return;
+  const r = await (await api("/api/selfedit/rollback", { method: "POST" })).json();
+  note(r.message + (r.message.startsWith("Rolled back") ? " Restart Xyro to load the old code." : ""));
+};
+$("#restart").onclick = async () => {
+  if (state.busy && !confirm("A reply is still running. Restart anyway?")) return;
+  note("Restarting Xyro…");
+  await api("/api/restart", { method: "POST" });
+  const t0 = Date.now();
+  const wait = async () => { try { await fetch("/api/models"); location.reload(); } catch { if (Date.now() - t0 < 60000) setTimeout(wait, 1000); } };
+  setTimeout(wait, 3000);
+};
 $("#close-files").onclick = () => { $("#files-panel").hidden = true; };
 $("#plan-mode").onchange = async () => { syncPlan(); if (state.session) await api(`/api/plan_mode/${state.session}`, { method: "POST", body: JSON.stringify({ on: $("#plan-mode").checked }) }); };
 $("#effort").value = localStorage.getItem("xyro.effort") || "medium";
