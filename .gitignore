@@ -1,0 +1,34 @@
+# models and large binaries
+*.gguf
+*.safetensors
+models/
+# build output
+engine/build/
+build/
+out/
+*.exe
+*.obj
+*.pdb
+*.lib
+*.dll
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+# node / vscode extension
+node_modules/
+integrations/vscode/out/
+*.vsix
+# xyro runtime state
+pending/
+xyro/memory/*.md
+!xyro/memory/README.md
+logs/
+expert_history/
+# editors / os
+.vs/
+.idea/
+Thumbs.db
+.DS_Store

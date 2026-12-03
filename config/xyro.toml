@@ -1,0 +1,41 @@
+# Xyro configuration — hardware profile and models for this PC.
+# The engine re-measures hardware at startup (hw_probe); these are the
+# limits it must stay under.
+
+[hardware]
+gpu          = "RTX 3060 Ti"
+vram_gb      = 8
+vram_reserve_gb = 0.8        # leave for Windows / display
+ram_gb       = 32
+ram_reserve_gb = 6           # leave for Windows, VS Code, Roblox Studio
+cpu_threads  = 16            # i9-12900KF: 8 P-cores + 8 E-cores
+
+[server]
+host = "127.0.0.1"
+port = 8800
+
+[models.xyro-mini]
+display = "Xyro Mini"
+command = "/mini"
+file    = 'D:\XyroModels\xyro-mini\Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf'
+kind    = "moe"              # 35B total, ~3B active
+role    = "fast, everyday"
+ctx     = 32768
+
+[models.xyro]
+display = "Xyro"
+command = "/xyro"
+file    = 'D:\XyroModels\xyro\Qwen3.8-27B-UD-Q4_K_XL.gguf'
+kind    = "dense"            # 27B dense
+role    = "main smart model"
+ctx     = 16384
+
+[models.xyro-max]
+display = "Xyro Max"
+command = "/max"
+file    = 'D:\XyroModels\xyro-max\UD-Q2_K_XL'   # split GGUF: engine loads the first shard
+kind    = "moe-streamed"     # 125B total, ~6B active; experts streamed from disk
+role    = "big, slow, deep"
+ctx     = 8192
+
+default_model = "xyro-mini"
