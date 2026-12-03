@@ -53,3 +53,10 @@ def test_heartbeat_fills_silence():
     assert out[0] == "a" and out[-1] == "b"
     beats = [x for x in out if isinstance(x, dict) and x.get("type") == "heartbeat"]
     assert beats and all(b["elapsed"] >= 0 for b in beats)
+
+
+def test_speed_waits_for_a_real_rate():
+    from xyro.progress import speed_event
+    assert speed_event({"predicted_n": 1, "predicted_per_second": 0.0}) is None
+    assert speed_event({}) is None
+    assert speed_event({"predicted_n": 12, "predicted_per_second": 41.26}) == {"type": "speed", "tps": 41.3}

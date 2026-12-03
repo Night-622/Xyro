@@ -27,3 +27,25 @@ def test_fit_placement_leaves_layers_and_experts_to_llama_fit(tmp_path):
     a = args(tmp_path, spec(tmp_path, "moe-streamed", placement="fit"))
     assert "-ngl" not in a and "-ot" not in a
     assert "--fit-target" in a and a[a.index("-ub") + 1] == "2048"
+
+
+def test_load_failure_is_reported_not_stuck(tmp_path):
+    import asyncio
+    import time
+
+    import pytest
+
+    from xyro.models import ModelError
+
+    bad = tmp_path / "bad.gguf"
+    bad.write_bytes(b"not a gguf")
+    s = ModelSpec(id="bad", display="Bad", command="/bad", file=bad, kind="moe", role="", ctx=2048)
+    cfg = Config(workspace=tmp_path / "ws", backend_port=8899)
+    cfg.models["bad"] = s
+    cfg.workspace.mkdir()
+    mgr = ModelManager(cfg, load_timeout=60)
+    t = time.monotonic()
+    with pytest.raises(ModelError):
+        asyncio.run(mgr.ensure("bad"))
+    assert time.monotonic() - t < 60
+    assert mgr.progress["state"] == "error"

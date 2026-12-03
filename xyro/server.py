@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from . import config
 from .agent import Agent
 from .models import ModelError, ModelManager
+from .progress import with_heartbeats
 from .tools import ToolContext
 
 CFG = config.load()
@@ -200,10 +201,7 @@ async def chat(request: Request):
 
     async def stream():
         yield _sse({"type": "session", "id": sid, "title": s["title"]})
-        while True:
-            ev = await queue.get()
-            if ev is None:
-                break
+        async for ev in with_heartbeats(queue, 3.0):
             for f in ev.get("files", []) or []:
                 SERVABLE.add(str(Path(f).resolve()))
             yield _sse(ev)

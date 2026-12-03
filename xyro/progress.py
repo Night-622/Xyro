@@ -34,6 +34,14 @@ def reading_event(p: dict) -> dict:
     return {"type": "reading", "processed": processed, "total": total, "cached": cache, "eta_s": eta}
 
 
+def speed_event(t: dict) -> dict | None:
+    """llama-server's per-token timings -> writing speed, once it has a real rate."""
+    tps = float(t.get("predicted_per_second") or 0)
+    if int(t.get("predicted_n") or 0) < 2 or tps <= 0:
+        return None
+    return {"type": "speed", "tps": round(tps, 1)}
+
+
 async def with_heartbeats(queue: asyncio.Queue, interval: float) -> AsyncIterator:
     """Yield queue items until None; when nothing arrives for `interval` s, yield a heartbeat."""
     start = time.monotonic()

@@ -203,16 +203,33 @@ function handle(v, prog, ev) {
     case "thinking": v.think(ev.text); break;
     case "text": v.text += ev.text; v.flush(); break;
     case "turn_end": v.newTurn(); break;
-    case "tool_start": toolStart(v, ev); break;
-    case "tool_end": toolEnd(v, ev); prog.textContent = ""; break;
-    case "progress": prog.textContent = ev.text; v.body.append(prog); break;
+    case "tool_start": toolStart(v, ev); setProg(v, prog, `Running ${ev.name}`); break;
+    case "tool_end": toolEnd(v, ev); prog.dataset.base = ""; prog.textContent = ""; break;
+    case "progress": setProg(v, prog, ev.text); break;
     case "approval": approvalCard(v, ev); break;
     case "todos": renderTodos(ev.todos); break;
     case "mode": $("#plan-mode").checked = ev.plan_mode; syncPlan(); break;
-    case "speed": $("#model-status").textContent = `${ev.tps} tokens/s`; break;
+    case "loading": setProg(v, prog, `Loading ${ev.model}… ${Math.round(ev.fraction * 100)}%`, ev.elapsed); break;
+    case "reading": setProg(v, prog, readingText(ev)); break;
+    case "speed": $("#model-status").textContent = `${ev.tps} tokens/s`; setProg(v, prog, `Writing · ${ev.tps} tokens/s`); break;
+    case "heartbeat": if (prog.dataset.base) { prog.textContent = `${prog.dataset.base} · ${fmtTime(ev.elapsed)}`; v.body.append(prog); } break;
     case "error": v.body.append(el("div", "error", ev.text)); break;
   }
   scrollDown();
+}
+// ---------- progress line (all numbers come from the model server) ----------
+const fmtTime = (s) => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return m ? `${m}:${String(s % 60).padStart(2, "0")}` : `${s}s`; };
+function readingText(ev) {
+  if (ev.total && ev.cached >= ev.total) return "Using saved instructions";
+  const pct = ev.total ? Math.floor((100 * ev.processed) / ev.total) : 0;
+  const left = ev.eta_s == null ? "" : ev.eta_s < 60 ? ` · about ${Math.max(1, Math.round(ev.eta_s))} s left` : ` · about ${Math.round(ev.eta_s / 60)} min left`;
+  const saved = ev.cached ? ` (${ev.cached.toLocaleString()} from saved instructions)` : "";
+  return `Reading your message ${pct}% · ${ev.processed.toLocaleString()} / ${ev.total.toLocaleString()} tokens${saved}${left}`;
+}
+function setProg(v, prog, text, elapsed) {
+  prog.dataset.base = text;
+  prog.textContent = elapsed ? `${text} · ${fmtTime(elapsed)}` : text;
+  v.body.append(prog);  // keep it at the bottom of the reply
 }
 function setBusy(b) { state.busy = b; $("#send").hidden = b; $("#stop").hidden = !b; }
 async function refreshStatus() { try { const r = await (await fetch("/api/models")).json(); state.models = r.models; renderModels(r.status); } catch {} }

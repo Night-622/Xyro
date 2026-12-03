@@ -21,6 +21,7 @@ from pathlib import Path
 import httpx
 
 from .config import CUDA_BIN, LLAMA_BIN, Config, ModelSpec
+from .progress import parse_load_event
 
 
 class ModelError(RuntimeError):
@@ -28,8 +29,9 @@ class ModelError(RuntimeError):
 
 
 class ModelManager:
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, load_timeout: float | None = None):
         self.cfg = cfg
+        self.load_timeout = load_timeout  # None: 10 min, or 60 min for streamed models
         self.proc: subprocess.Popen | None = None
         self.current: str | None = None
         self.state = "stopped"  # stopped | loading | ready | paused | error
@@ -37,10 +39,19 @@ class ModelManager:
         self.log_path = cfg.workspace / ".xyro" / "model-server.log"
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = asyncio.Lock()
+        self._load = {"stage": "", "fraction": 0.0, "started": 0.0}
 
     @property
     def base_url(self) -> str:
         return f"http://127.0.0.1:{self.cfg.backend_port}"
+
+    @property
+    def progress(self) -> dict:
+        """How far the current load has got, from llama-server's own progress reports."""
+        started = self._load["started"]
+        return {"model": self.current, "state": self.state, "stage": self._load["stage"],
+                "fraction": self._load["fraction"],
+                "elapsed": round(time.monotonic() - started, 1) if started else 0.0}
 
     def status(self) -> dict:
         return {"current": self.current, "state": self.state, "error": self.error}
@@ -112,28 +123,51 @@ class ModelManager:
         env["PATH"] = f"{CUDA_BIN};{LLAMA_BIN};{env.get('PATH', '')}"
         log = open(self.log_path, "w", encoding="utf-8", errors="replace")
         self.state, self.current, self.error = "loading", spec.id, ""
+        self._load = {"stage": "starting", "fraction": 0.0, "started": time.monotonic()}
         self.proc = subprocess.Popen(
             self.args_for(spec), stdout=log, stderr=subprocess.STDOUT, env=env,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
         # Big streamed models can take many minutes to map and warm up.
-        deadline = time.monotonic() + (3600 if spec.kind == "moe-streamed" else 600)
-        async with httpx.AsyncClient(timeout=5) as client:
-            while time.monotonic() < deadline:
-                if not self._alive():
-                    self.state = "error"
-                    self.error = self._tail_log()
-                    raise ModelError(f"{spec.display} failed to start:\n{self.error}")
-                try:
-                    r = await client.get(f"{self.base_url}/health")
-                    if r.status_code == 200:
-                        self.state = "ready"
-                        return
-                except httpx.HTTPError:
-                    pass
-                await asyncio.sleep(1)
-        self.state, self.error = "error", "timed out while loading"
-        raise ModelError(f"{spec.display} took too long to load.")
+        timeout = self.load_timeout or (3600 if spec.kind == "moe-streamed" else 600)
+        deadline = time.monotonic() + timeout
+        watcher = asyncio.create_task(self._watch_load())
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                while time.monotonic() < deadline:
+                    if not self._alive():
+                        self.state = "error"
+                        self.error = self._tail_log()
+                        raise ModelError(f"{spec.display} failed to start:\n{self.error}")
+                    try:
+                        r = await client.get(f"{self.base_url}/health")
+                        if r.status_code == 200:
+                            self.state = "ready"
+                            self._load.update(stage="ready", fraction=1.0)
+                            return
+                    except httpx.HTTPError:
+                        pass
+                    await asyncio.sleep(1)
+            self.state, self.error = "error", "timed out while loading"
+            raise ModelError(f"{spec.display} took too long to load.")
+        finally:
+            watcher.cancel()
+
+    async def _watch_load(self) -> None:
+        """Follow llama-server's /models/sse load progress until the model is loaded."""
+        while True:
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(None, connect=2)) as client:
+                    async with client.stream("GET", f"{self.base_url}/models/sse") as r:
+                        async for line in r.aiter_lines():
+                            ev = parse_load_event(line)
+                            if ev and ev.get("loaded"):
+                                return
+                            if ev:
+                                self._load.update(stage=ev["stage"], fraction=ev["fraction"])
+            except httpx.HTTPError:
+                pass
+            await asyncio.sleep(0.5)  # not listening yet, or the stream closed
 
     async def _stop(self) -> None:
         if self._alive():

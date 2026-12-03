@@ -1,9 +1,11 @@
 """The Xyro agent loop: model <-> tools, streamed to the site as events."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import mimetypes
+import time
 import traceback
 from pathlib import Path
 from typing import AsyncIterator
@@ -13,6 +15,7 @@ import httpx
 from .config import Config
 from .models import ModelManager
 from .tools import ALL_TOOLS, ToolContext, ToolResult, tools_for
+from .progress import reading_event, speed_event
 from .prompt import build_messages, chat_context
 
 MAX_STEPS = 60
@@ -38,8 +41,14 @@ class Agent:
 
     async def run(self, session: dict, model_id: str, effort: str, ctx: ToolContext) -> AsyncIterator[dict]:
         spec = self.cfg.models[model_id]
-        yield {"type": "status", "text": f"Loading {spec.display}..."}
-        await self.models.ensure(model_id)
+        loading = asyncio.create_task(self.models.ensure(model_id))
+        while not loading.done():
+            await asyncio.wait({loading}, timeout=1)
+            p = self.models.progress
+            if not loading.done() and p["state"] == "loading":
+                yield {"type": "loading", "model": spec.display, "stage": p["stage"],
+                       "fraction": p["fraction"], "elapsed": p["elapsed"]}
+        loading.result()  # re-raises a load failure
         yield {"type": "status", "text": ""}
         sees = bool(spec.vision and spec.vision.is_file())
         session.setdefault("context", chat_context(self.cfg))
@@ -52,9 +61,11 @@ class Agent:
             messages = build_messages(self.cfg, model_id, session)
             body = {"model": model_id, "messages": messages, "stream": True,
                     "tools": [t.schema() for t in tools], "temperature": 0.6, "top_p": 0.95,
+                    "return_progress": True, "timings_per_token": True,
                     **EFFORT.get(effort, EFFORT["medium"])}
 
             text, thinking, calls = "", "", {}
+            last_speed = 0.0
             async with httpx.AsyncClient(timeout=httpx.Timeout(None, connect=10)) as client:
                 async with client.stream("POST", f"{self.models.base_url}/v1/chat/completions", json=body) as r:
                     if r.status_code != 200:
@@ -67,9 +78,12 @@ class Agent:
                         if not line.startswith("data: ") or line == "data: [DONE]":
                             continue
                         chunk = json.loads(line[6:])
-                        if "timings" in chunk:
-                            t = chunk["timings"]
-                            yield {"type": "speed", "tps": round(t.get("predicted_per_second", 0), 1)}
+                        if "prompt_progress" in chunk:
+                            yield reading_event(chunk["prompt_progress"])
+                        sp = speed_event(chunk.get("timings") or {})
+                        if sp and time.monotonic() - last_speed >= 1:
+                            last_speed = time.monotonic()
+                            yield sp
                         if not chunk.get("choices"):
                             continue
                         delta = chunk["choices"][0].get("delta", {})
