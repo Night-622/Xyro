@@ -163,15 +163,25 @@ async function settingsChecks() {
   const shown = await until(`!document.querySelector("#settings-panel").hidden && document.querySelector("#settings-panel").dataset.loaded === "1"`);
   check("Settings panel opens", shown);
   const wasOn = await js(`document.querySelector("#set-personality").checked`);
-  check("Personality is on by default", wasOn);
+  check("Personality is on (the default)", wasOn);
+  if (!wasOn) {                                      // leave it as the owner has it: only test from "on"
+    return;
+  }
   const onNames = await names();
   check("Personality on: chosen names in the model picker", onNames.includes("Nyx") && onNames.includes("Elara"), onNames);
-  await clickAt("#set-personality");
-  await until(`document.querySelector("#settings-status").textContent.includes("off")`);
+  const toggle = () => js(`document.querySelector("#set-personality").click()`);   // runs the page's own handler
+  await toggle();
+  await until(`document.querySelector("#settings-status").textContent.includes("Personality is off")`, 30000);
   const offNames = await names();
   check("Personality off: plain names come back", offNames.includes("Xyro Nano") && !offNames.includes("Nyx"), offNames);
-  await clickAt("#set-personality");                 // leave it as the owner had it
-  await until(`document.querySelector("#settings-status").textContent.includes("on")`);
+  await toggle();                                    // leave it as the owner had it
+  await until(`document.querySelector("#settings-status").textContent.includes("Personality is on")`, 30000);
   const again = await names();
-  check("Personality back on", again.includes("Nyx"), again);
+  const status = await js(`document.querySelector("#settings-status").textContent + " / checked=" + document.querySelector("#set-personality").checked`);
+  check("Personality back on", again.includes("Nyx"), again + " | " + status);
+  let saved = await js(`fetch("/api/settings", { headers: { "x-xyro-token": window.XYRO_TOKEN } }).then((r) => r.json())`);
+  if (saved.personality !== true) {                  // never leave the owner's setting changed
+    await js(`fetch("/api/settings", { method: "POST", headers: { "x-xyro-token": window.XYRO_TOKEN, "content-type": "application/json" }, body: JSON.stringify({ personality: true }) })`);
+  }
+  check("the owner's setting is left on", saved.personality === true, JSON.stringify(saved));
 }

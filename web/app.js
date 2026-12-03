@@ -9,6 +9,9 @@ const api = (path, opts = {}) => fetch(path, { ...opts, headers: { "x-xyro-token
 const md = (text) => { const d = el("div", "md"); d.innerHTML = DOMPurify.sanitize(marked.parse(text || "")); addCopyButtons(d); return d; };
 
 const IMG = /\.(png|jpe?g|webp|gif|bmp|svg)$/i, VID = /\.(mp4|webm|mov|m4v|ogv)$/i, M3D = /\.(glb|gltf|obj|stl|ply|fbx)$/i;
+// The greeting lives in the welcome screen, which is taken out of the page while a chat is open:
+// keep our own reference instead of looking it up.
+const GREETING = document.getElementById("greeting");
 const state = { session: localStorage.getItem("xyro.session") || null, model: localStorage.getItem("xyro.model"), models: [], busy: false, attachments: [], filesPath: "", skills: [], chats: [], searchHits: null };
 
 // ---------- models ----------
@@ -37,7 +40,7 @@ function updateHint() {
   const m = state.models.find((x) => x.id === state.model); if (!m) return;
   const slow = m.id === "xyro-ultra" ? "Ultra is huge: about 1 minute to load, minutes to read your message, then about 4 s per word. Best for big jobs you can leave running." :
                m.id === "xyro-max" ? "Max streams from disk: slower, but deep." : "";
-  $("#greeting").textContent = m.greeting ? `${m.display}: “${m.greeting}”` : "";
+  if (GREETING) GREETING.textContent = m.greeting ? `${m.display}: “${m.greeting}”` : "";
   $("#hint").textContent = [slow, m.media ? "Can make images, video and 3D." : "", m.vision ? "Can see images." : ""].filter(Boolean).join("  ");
 }
 
@@ -696,9 +699,9 @@ $("#set-personality").onchange = async (e) => {
   try {
     const r = await api("/api/settings", { method: "POST", body: JSON.stringify({ personality: on }) });
     if (!r.ok) throw new Error(String(r.status));
-    await loadModels(); updateHint();
-    $("#settings-status").textContent = on ? "Personality is on: each model is itself now." : "Personality is off: plain Xyro models.";
-  } catch { $("#settings-status").textContent = "Couldn't save that."; e.target.checked = !on; }
+  } catch { $("#settings-status").textContent = "Couldn't save that."; e.target.checked = !on; return; }
+  try { await loadModels(); updateHint(); } catch {}            // saved either way; the names refresh next time
+  $("#settings-status").textContent = on ? "Personality is on: each model is itself now." : "Personality is off: plain Xyro models.";
 };
 $("#key-create").onclick = async () => {
   const r = await api("/api/keys", { method: "POST", body: JSON.stringify({ name: $("#key-name").value.trim() || "key", policy: $("#key-policy").value }) });
