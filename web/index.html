@@ -18,7 +18,7 @@
   <aside id="sidebar">
     <div class="brand"><span class="logo">✕</span> Xyro</div>
     <button id="new-chat" class="wide">+ New chat</button>
-    <div class="side-label">Chats</div>
+    <input id="chat-search" placeholder="Search chats… (Enter searches messages)" autocomplete="off">
     <nav id="chat-list"></nav>
     <button id="rollback" class="wide ghost" title="Undo the most recent change Xyro made to its own code">↶ Roll back last self-edit</button>
     <button id="restart" class="wide ghost" title="Restart Xyro to load new code">⟳ Restart Xyro</button>
@@ -104,6 +104,13 @@
     <div id="key-made" hidden></div>
     <div id="key-list"></div>
   </aside>
+
+  <div id="palette" hidden>
+    <div class="palette-box">
+      <input id="palette-input" placeholder="Jump to a chat or do something… (↑ ↓ Enter, Esc)" autocomplete="off">
+      <div id="palette-list"></div>
+    </div>
+  </div>
 
   <div id="drop-overlay" hidden>Drop files to attach</div>
   <script type="module" src="/static/app.js"></script>

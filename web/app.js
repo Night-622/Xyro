@@ -1,6 +1,7 @@
 import { marked } from "/static/vendor/marked.esm.js";
 import DOMPurify from "/static/vendor/purify.es.mjs";
 import { parseSlash, SLASH_HELP } from "/static/slash.js";
+import { groupChats, fuzzyScore, matchShortcut, SHORTCUTS } from "/static/nav.js";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -8,7 +9,7 @@ const api = (path, opts = {}) => fetch(path, { ...opts, headers: { "x-xyro-token
 const md = (text) => { const d = el("div", "md"); d.innerHTML = DOMPurify.sanitize(marked.parse(text || "")); addCopyButtons(d); return d; };
 
 const IMG = /\.(png|jpe?g|webp|gif|bmp|svg)$/i, VID = /\.(mp4|webm|mov|m4v|ogv)$/i, M3D = /\.(glb|gltf|obj|stl|ply|fbx)$/i;
-const state = { session: localStorage.getItem("xyro.session") || null, model: localStorage.getItem("xyro.model"), models: [], busy: false, attachments: [], filesPath: "", skills: [] };
+const state = { session: localStorage.getItem("xyro.session") || null, model: localStorage.getItem("xyro.model"), models: [], busy: false, attachments: [], filesPath: "", skills: [], chats: [], searchHits: null };
 
 // ---------- models ----------
 async function loadModels() {
@@ -41,17 +42,138 @@ function updateHint() {
 
 // ---------- chats ----------
 async function loadChats() {
-  const list = await (await fetch("/api/sessions")).json();
-  const nav = $("#chat-list"); nav.innerHTML = "";
-  for (const c of list) {
-    const row = el("div", "chat-item" + (c.id === state.session ? " active" : ""));
-    row.append(el("span", null, c.title));
-    const del = el("button", "del", "✕"); del.title = "Delete chat";
-    del.onclick = async (e) => { e.stopPropagation(); if (!confirm("Delete this chat?")) return; await api(`/api/session/${c.id}`, { method: "DELETE" }); if (c.id === state.session) newChat(); loadChats(); };
-    row.append(del);
-    row.onclick = () => openChat(c.id);
-    nav.append(row);
+  try { state.chats = await (await fetch("/api/sessions")).json(); } catch { return; }
+  renderChats();
+}
+// The chat list: grouped by date (pinned first), filtered by the search box. All text via textContent.
+function renderChats() {
+  const nav = $("#chat-list"); nav.replaceChildren();
+  const q = $("#chat-search").value.trim();
+  if (state.searchHits) {                                  // results of searching inside messages
+    nav.append(el("div", "side-label", `Messages containing "${q}"`));
+    if (!state.searchHits.length) nav.append(el("div", "dim pad", "Nothing found."));
+    for (const h of state.searchHits) {
+      const row = el("div", "chat-item hit" + (h.id === state.session ? " active" : ""));
+      row.append(el("span", null, h.title), el("small", "dim", h.snippet));
+      row.onclick = () => openChat(h.id);
+      nav.append(row);
+    }
+    return;
   }
+  const list = q ? state.chats.filter((c) => fuzzyScore(q, c.title) > 0) : state.chats;
+  for (const g of groupChats(list, new Date())) {
+    nav.append(el("div", "side-label", g.label));
+    for (const c of g.chats) nav.append(chatRow(c));
+  }
+  if (q && !list.length) nav.append(el("div", "dim pad", "No titles match. Press Enter to search inside messages."));
+}
+function chatRow(c) {
+  const row = el("div", "chat-item" + (c.id === state.session ? " active" : ""));
+  row.dataset.id = c.id;
+  const pin = el("button", "pin" + (c.pinned ? " on" : ""), c.pinned ? "★" : "☆");
+  pin.title = c.pinned ? "Unpin" : "Pin to the top";
+  pin.onclick = async (e) => { e.stopPropagation(); await api(`/api/session/${c.id}`, { method: "PATCH", body: JSON.stringify({ pinned: !c.pinned }) }); loadChats(); };
+  const title = el("span", null, c.title);
+  title.title = "Double-click to rename";
+  title.ondblclick = (e) => { e.stopPropagation(); renameInline(row, title, c); };
+  row.append(pin, title);
+  if ((c.source || "").startsWith("api")) { const b = el("small", "badge", "API"); b.title = "Started by an app using an API key"; row.append(b); }
+  const del = el("button", "del", "✕"); del.title = "Delete chat";
+  del.onclick = async (e) => { e.stopPropagation(); if (!confirm("Delete this chat?")) return; await api(`/api/session/${c.id}`, { method: "DELETE" }); if (c.id === state.session) newChat(); loadChats(); };
+  row.append(del);
+  row.onclick = () => openChat(c.id);
+  return row;
+}
+function renameInline(row, span, c) {
+  const input = el("input", "rename"); input.value = c.title;
+  span.replaceWith(input); input.focus(); input.select();
+  let done = false;
+  const finish = async (keep) => {
+    if (done) return; done = true;
+    const t = input.value.trim();
+    if (keep && t && t !== c.title) await api(`/api/session/${c.id}`, { method: "PATCH", body: JSON.stringify({ title: t }) });
+    loadChats();
+  };
+  input.onclick = (e) => e.stopPropagation();
+  input.onkeydown = (e) => { if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); e.stopPropagation(); };
+  input.onblur = () => finish(true);
+}
+$("#chat-search").addEventListener("input", () => { state.searchHits = null; renderChats(); });
+$("#chat-search").addEventListener("keydown", async (e) => {
+  if (e.key === "Enter") {
+    const q = $("#chat-search").value.trim(); if (!q) return;
+    state.searchHits = await (await api(`/api/search?q=${encodeURIComponent(q)}`)).json(); renderChats();
+  } else if (e.key === "Escape") { $("#chat-search").value = ""; state.searchHits = null; renderChats(); $("#chat-search").blur(); }
+});
+function flatChats() { return groupChats(state.chats, new Date()).flatMap((g) => g.chats); }
+function stepChat(delta) {
+  const list = flatChats(); if (!list.length) return;
+  const i = list.findIndex((c) => c.id === state.session);
+  const j = i < 0 ? 0 : Math.max(0, Math.min(list.length - 1, i + delta));   // stays put at the ends
+  if (list[j].id !== state.session) openChat(list[j].id);
+}
+
+// ---------- command palette (Ctrl+K) ----------
+function paletteActions() {
+  const acts = [
+    { label: "New chat", hint: "Alt+N", run: () => newChat() },
+    { label: `Plan mode: turn ${$("#plan-mode").checked ? "off" : "on"}`, run: () => { $("#plan-mode").checked = !$("#plan-mode").checked; $("#plan-mode").dispatchEvent(new Event("change")); } },
+    { label: "Open Xyro Files", run: () => openFiles() },
+    { label: "API keys", run: () => showKeys() },
+    { label: "Keyboard shortcuts", hint: "?", run: () => showShortcuts() },
+    { label: "Slash commands", run: () => note(SLASH_HELP) },
+    { label: "Restart Xyro", run: () => $("#restart").click() },
+  ];
+  for (const m of state.models) if (m.available && m.id !== state.model) acts.push({ label: `Switch to ${m.display}`, hint: m.command, run: () => { state.model = m.id; localStorage.setItem("xyro.model", m.id); renderModels(); updateHint(); } });
+  for (const lv of ["low", "medium", "high", "max"]) acts.push({ label: `Effort: ${lv}`, run: () => { $("#effort").value = lv; localStorage.setItem("xyro.effort", lv); } });
+  for (const c of flatChats()) acts.push({ label: c.title, hint: c.pinned ? "★ chat" : "chat", run: () => openChat(c.id) });
+  return acts;
+}
+let paletteSel = 0, paletteShown = [];
+function openPalette() {
+  $("#palette").hidden = false; $("#palette-input").value = ""; paletteSel = 0; renderPalette(); $("#palette-input").focus();
+}
+function closePalette() { $("#palette").hidden = true; }
+function renderPalette() {
+  const q = $("#palette-input").value;
+  paletteShown = paletteActions().map((a) => ({ a, s: fuzzyScore(q, a.label) })).filter((x) => x.s > 0)
+    .sort((x, y) => y.s - x.s).slice(0, 12).map((x) => x.a);
+  paletteSel = Math.min(paletteSel, Math.max(0, paletteShown.length - 1));
+  const box = $("#palette-list"); box.replaceChildren();
+  paletteShown.forEach((a, i) => {
+    const row = el("div", "palette-item" + (i === paletteSel ? " sel" : ""));
+    row.append(el("span", null, a.label), el("small", "dim", a.hint || ""));
+    row.onmousedown = (e) => { e.preventDefault(); closePalette(); a.run(); };
+    box.append(row);
+  });
+  if (!paletteShown.length) box.append(el("div", "dim pad", "Nothing matches."));
+}
+$("#palette-input").addEventListener("input", () => { paletteSel = 0; renderPalette(); });
+$("#palette-input").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); paletteSel = (paletteSel + (e.key === "ArrowDown" ? 1 : -1) + paletteShown.length) % Math.max(1, paletteShown.length); renderPalette(); }
+  else if (e.key === "Enter") { const a = paletteShown[paletteSel]; closePalette(); a?.run(); }
+});
+$("#palette").addEventListener("mousedown", (e) => { if (e.target.id === "palette") closePalette(); });
+function showShortcuts() { note("**Keyboard shortcuts**\n" + SHORTCUTS.map(([k, d]) => `- \`${k}\` — ${d}`).join("\n")); }
+
+// ---------- keyboard shortcuts ----------
+document.addEventListener("keydown", (e) => {
+  const t = e.target, typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+  const action = matchShortcut(e, typing);
+  if (!action) return;
+  e.preventDefault();
+  if (action === "palette") $("#palette").hidden ? openPalette() : closePalette();
+  else if (action === "sidebar") toggleSidebar();
+  else if (action === "close") { if (!$("#palette").hidden) closePalette(); else { $("#keys-panel").hidden = true; $("#files-panel").hidden = true; document.body.classList.remove("side-open"); } }
+  else if (action === "new") newChat();
+  else if (action === "prev") stepChat(-1);
+  else if (action === "next") stepChat(1);
+  else if (action === "focus") $("#input").focus();
+  else if (action === "help") showShortcuts();
+});
+function toggleSidebar() {
+  if (matchMedia("(max-width: 800px)").matches) document.body.classList.toggle("side-open");
+  else { document.body.classList.toggle("side-hidden"); localStorage.setItem("xyro.sidebar", document.body.classList.contains("side-hidden") ? "hidden" : "shown"); }
 }
 function newChat() {
   state.session = null; localStorage.removeItem("xyro.session");
@@ -529,4 +651,6 @@ await loadChats();
 try { state.skills = await (await fetch("/api/skills")).json(); } catch {}
 if (state.session) openChat(state.session).catch(newChat);
 if (location.hash === "#keys") showKeys();
+if (location.hash === "#palette") openPalette();
+if (localStorage.getItem("xyro.sidebar") === "hidden") document.body.classList.add("side-hidden");
 setInterval(refreshStatus, 5000);
