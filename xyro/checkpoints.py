@@ -29,6 +29,8 @@ class Checkpoints:
 
     def save(self, sid: str, turn: int, path: Path) -> None:
         path = Path(path).resolve()
+        while not path.parent.exists() and path.parent != path:   # the change will create folders too:
+            path = path.parent                                     # remember the topmost new one
         entries = self._manifest(sid, turn)
         if any(e["path"] == str(path) for e in entries):
             return

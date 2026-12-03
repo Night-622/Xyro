@@ -67,3 +67,13 @@ def test_tools_checkpoint_before_write(tmp_path):
     asyncio.run(files.write_file(ctx, "brand-new.txt", "x"))
     cp.restore("s", 3)
     assert (ws / "notes.txt").read_text() == "original" and not (ws / "brand-new.txt").exists()
+
+
+def test_restore_removes_folders_the_change_created(tmp_path):
+    cp = Checkpoints(tmp_path / "cp")
+    f = tmp_path / "made" / "by" / "xyro.txt"
+    cp.save("s", 1, f)
+    f.parent.mkdir(parents=True)
+    f.write_text("x")
+    cp.restore("s", 1)
+    assert not (tmp_path / "made").exists() and tmp_path.exists()
