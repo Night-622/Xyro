@@ -15,6 +15,7 @@ out/
 __pycache__/
 *.pyc
 .venv/
+.venv-3d/
 .pytest_cache/
 *.egg-info/
 # node / vscode extension
