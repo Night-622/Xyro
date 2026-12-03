@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from . import config
 from .agent import Agent
 from .models import ModelError, ModelManager
+from .checkpoints import Checkpoints
 from .progress import with_heartbeats
 from .tools import ToolContext
 
@@ -28,6 +29,7 @@ AGENT = Agent(CFG, MODELS)
 WEB = config.ROOT / "web"
 CHATS = CFG.workspace / ".xyro" / "chats"
 CHATS.mkdir(parents=True, exist_ok=True)
+CHECKPOINTS = Checkpoints(CFG.workspace / ".xyro" / "checkpoints")
 
 # A fresh secret per run. Only the Xyro page gets it, so other websites open in the
 # browser cannot drive Xyro through localhost (custom headers force a CORS preflight,
@@ -181,6 +183,7 @@ async def chat(request: Request):
     if notes:
         parts[0]["text"] += "\n\n[Attached: " + "; ".join(notes) + "]"
     s["messages"].append({"role": "user", "content": parts if len(parts) > 1 else parts[0]["text"]})
+    s["turn"] = turn = s.get("turn", 0) + 1
     s.setdefault("ui", []).append({"role": "user", "text": text, "files": attachments, "model": model_id})
 
     queue: asyncio.Queue = asyncio.Queue()
@@ -216,7 +219,8 @@ async def chat(request: Request):
         await emit({"type": "question_done", "id": qid, **reply})
         return reply
 
-    ctx = ToolContext(cfg=CFG, session=s, approve=approve, emit=emit, models=MODELS, model_id=model_id, ask=ask)
+    ctx = ToolContext(cfg=CFG, session=s, approve=approve, emit=emit, models=MODELS, model_id=model_id, ask=ask,
+                      checkpoint=lambda p: CHECKPOINTS.save(sid, turn, p))
 
     async def worker():
         reply = {"role": "assistant", "model": model_id, "items": []}
@@ -231,6 +235,10 @@ async def chat(request: Request):
             await queue.put({"type": "error", "text": f"{type(e).__name__}: {e}"})
         finally:
             ACTIVE.pop(sid, None)
+            changed = CHECKPOINTS.changed(sid, turn)
+            if changed:
+                reply["checkpoint"] = {"turn": turn, "files": changed}
+                await queue.put({"type": "checkpoint", "turn": turn, "files": changed})
             s["ui"].append(reply)
             save(s)
             await queue.put(None)
@@ -284,6 +292,22 @@ async def answer(qid: str, request: Request):
     if fut and not fut.done():
         fut.set_result({"answers": [str(a) for a in body.get("answers", [])], "other": str(body.get("other", ""))})
     return {"ok": bool(fut)}
+
+
+@app.post("/api/undo/{sid}/{turn}")
+async def undo(sid: str, turn: int, request: Request):
+    check(request)
+    if sid in ACTIVE:
+        raise HTTPException(409, "Wait for this chat to finish, or stop it, before undoing.")
+    restored = CHECKPOINTS.restore(sid, turn)
+    s = session(sid)
+    for r in s.get("ui", []):
+        if r.get("checkpoint", {}).get("turn") == turn:
+            r["checkpoint"]["undone"] = True
+    s["messages"].append({"role": "user", "content": f"[The user undid your file changes from turn {turn}: "
+                          + ", ".join(restored) + " are back as they were.]"})
+    save(s)
+    return {"restored": restored}
 
 
 @app.post("/api/stop/{sid}")

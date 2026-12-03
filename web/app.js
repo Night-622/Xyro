@@ -63,7 +63,7 @@ async function openChat(id) {
   const box = $("#messages"); box.innerHTML = "";
   for (const m of s.ui || []) {
     if (m.role === "user") addUser(m.text, m.files || []);
-    else { const v = startAssistant(m.model); for (const it of m.items || []) replay(v, it); }
+    else { const v = startAssistant(m.model); for (const it of m.items || []) replay(v, it); if (m.checkpoint) undoButton(v, m.checkpoint); }
   }
   renderTodos(s.todos || []); $("#plan-mode").checked = !!s.plan_mode; syncPlan(); loadChats(); scrollDown(true);
 }
@@ -216,9 +216,25 @@ function handle(v, prog, ev) {
     case "error": v.body.append(el("div", "error", ev.text)); break;
     case "busy": busyCard(v, ev); break;
     case "question": questionCard(v, ev); break;
+    case "checkpoint": undoButton(v, ev); break;
   }
   scrollDown();
 }
+function undoButton(v, cp) {
+  const n = cp.files.length;
+  const b = el("button", "undo", cp.undone ? "Changes undone" : `↶ Undo these changes (${n} ${n === 1 ? "file" : "files"})`);
+  b.title = cp.files.join("
+");
+  b.disabled = !!cp.undone;
+  b.onclick = async () => {
+    b.disabled = true;
+    const r = await api(`/api/undo/${state.session}/${cp.turn}`, { method: "POST" });
+    b.textContent = r.ok ? "Changes undone" : `Couldn't undo: ${await r.text()}`;
+    if (!r.ok) b.disabled = false;
+  };
+  v.body.append(b);
+}
+
 function questionCard(v, ev) {
   const c = el("div", "approval question");
   c.append(el("h4", null, "❓ " + ev.question));

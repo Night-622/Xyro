@@ -27,6 +27,11 @@ class ToolContext:
     model_id: str = ""
     # (question, options [{label, description}], multi) -> {"answers": [labels], "other": text}
     ask: Callable[[str, list[dict], bool], Awaitable[dict]] | None = None
+    checkpoint: Callable[[Path], None] | None = None  # saves a path's old state for Undo
+
+    def save_checkpoint(self, path: Path) -> None:
+        if self.checkpoint is not None:
+            self.checkpoint(path)
 
     @property
     def workspace(self) -> Path:

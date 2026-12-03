@@ -158,3 +158,4 @@ details.thinking .body { white-space: pre-wrap; font-size: 13px; border-left: 2p
 .question .q-option.picked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .question .row input { flex: 1; min-width: 0; }
 .question .q-said { color: var(--dim); font-size: 13px; margin-top: 6px; }
+.undo { margin-top: 8px; font-size: 13px; }

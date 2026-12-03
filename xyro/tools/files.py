@@ -45,6 +45,7 @@ async def write_file(ctx: ToolContext, path: str, content: str) -> ToolResult:
     p = ctx.resolve(path)
     if not await ctx.allow_write(p, "Write file"):
         return ToolResult("The user declined this write.", is_error=True)
+    ctx.save_checkpoint(p)
     existed = p.exists()
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(content, encoding="utf-8", newline="")
@@ -55,6 +56,7 @@ async def write_binary(ctx: ToolContext, path: str, base64_data: str) -> ToolRes
     p = ctx.resolve(path)
     if not await ctx.allow_write(p, "Write file"):
         return ToolResult("The user declined this write.", is_error=True)
+    ctx.save_checkpoint(p)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_bytes(base64.b64decode(base64_data))
     return ToolResult(f"Wrote {p} ({p.stat().st_size:,} bytes).", files=[str(p)])
@@ -73,6 +75,7 @@ async def edit_file(ctx: ToolContext, path: str, old_text: str, new_text: str, r
                           is_error=True)
     if not await ctx.allow_write(p, "Edit file"):
         return ToolResult("The user declined this edit.", is_error=True)
+    ctx.save_checkpoint(p)
     p.write_text(text.replace(old_text, new_text) if replace_all else text.replace(old_text, new_text, 1),
                  encoding="utf-8", newline="")
     return ToolResult(f"Edited {p} ({count if replace_all else 1} replacement).", files=[str(p)])
@@ -140,6 +143,7 @@ async def make_folder(ctx: ToolContext, path: str) -> ToolResult:
     p = ctx.resolve(path)
     if not await ctx.allow_write(p, "Create folder"):
         return ToolResult("The user declined.", is_error=True)
+    ctx.save_checkpoint(p)
     p.mkdir(parents=True, exist_ok=True)
     return ToolResult(f"Folder ready: {p}")
 
@@ -151,6 +155,8 @@ async def move_path(ctx: ToolContext, source: str, destination: str) -> ToolResu
     if not (ctx.in_workspace(src) and ctx.in_workspace(dst)):
         if not await ctx.approve("Move outside Xyro Files", f"{src}\n→ {dst}", "write"):
             return ToolResult("The user declined.", is_error=True)
+    ctx.save_checkpoint(src)
+    ctx.save_checkpoint(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(dst))
     return ToolResult(f"Moved {src} → {dst}", files=[str(dst)] if dst.is_file() else [])
@@ -162,6 +168,7 @@ async def copy_path(ctx: ToolContext, source: str, destination: str) -> ToolResu
         return ToolResult(f"No such file or folder: {src}", is_error=True)
     if not await ctx.allow_write(dst, "Copy"):
         return ToolResult("The user declined.", is_error=True)
+    ctx.save_checkpoint(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
     if src.is_dir():
         shutil.copytree(src, dst, dirs_exist_ok=True)
@@ -177,6 +184,7 @@ async def delete_path(ctx: ToolContext, path: str) -> ToolResult:
     what = "folder and everything in it" if p.is_dir() else "file"
     if not await ctx.approve(f"Delete {what}", str(p), "delete"):     # deletes always ask
         return ToolResult("The user declined the delete.", is_error=True)
+    ctx.save_checkpoint(p)
     shutil.rmtree(p) if p.is_dir() else p.unlink()
     return ToolResult(f"Deleted {p}")
 
@@ -185,6 +193,7 @@ async def zip_create(ctx: ToolContext, sources: list[str], zip_path: str) -> Too
     out = ctx.resolve(zip_path if zip_path.lower().endswith(".zip") else zip_path + ".zip")
     if not await ctx.allow_write(out, "Create zip"):
         return ToolResult("The user declined.", is_error=True)
+    ctx.save_checkpoint(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     n = 0
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
@@ -213,6 +222,7 @@ async def zip_extract(ctx: ToolContext, zip_path: str, destination: str = "") ->
             target = (dest / m).resolve()
             if dest.resolve() not in target.parents and target != dest.resolve():
                 return ToolResult(f"Refused: {m} would be written outside {dest}.", is_error=True)
+        ctx.save_checkpoint(dest)
         z.extractall(dest)
         n = len(z.namelist())
     return ToolResult(f"Extracted {n} entries to {dest}")
