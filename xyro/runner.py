@@ -251,6 +251,27 @@ class Runner:
         asyncio.create_task(worker())
         return queue
 
+    def known(self, sid: str) -> bool:
+        """A chat that exists (in memory or saved), without creating one."""
+        return bool(SID_RE.match(sid or "")) and (sid in self.sessions or (self.chats / f"{sid}.json").is_file())
+
+    def undo(self, sid: str, turn: int) -> list[str]:
+        """Put back the files one turn changed (only those recorded when it ended) and tell the model.
+        The caller checks the chat isn't running."""
+        s = self.session(sid)
+        recorded = next((r["checkpoint"]["files"] for r in s.get("ui", [])
+                         if r.get("checkpoint", {}).get("turn") == turn), [])
+        restored = self.checkpoints.restore(sid, turn, only=recorded)
+        if not restored:
+            return []
+        for r in s.get("ui", []):
+            if r.get("checkpoint", {}).get("turn") == turn:
+                r["checkpoint"]["undone"] = True
+        s["messages"].append({"role": "user", "content": f"[The user undid your file changes from turn {turn}: "
+                              + ", ".join(restored) + " are back as they were.]"})
+        self.save(s)
+        return restored
+
     def stop(self, sid: str) -> None:
         """Stop one chat: its waiting approvals become "no" and its questions "no answer"."""
         if sid in self.sessions:

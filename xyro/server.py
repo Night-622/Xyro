@@ -396,19 +396,8 @@ async def undo(sid: str, turn: int, request: Request):
     check(request)
     if sid in ACTIVE:
         raise HTTPException(409, "Wait for this chat to finish, or stop it, before undoing.")
-    s = session(sid)
-    recorded = next((r["checkpoint"]["files"] for r in s.get("ui", [])
-                     if r.get("checkpoint", {}).get("turn") == turn), [])
-    restored = CHECKPOINTS.restore(sid, turn, only=recorded)
-    if not restored:
-        return {"restored": []}
-    for r in s.get("ui", []):
-        if r.get("checkpoint", {}).get("turn") == turn:
-            r["checkpoint"]["undone"] = True
-    s["messages"].append({"role": "user", "content": f"[The user undid your file changes from turn {turn}: "
-                          + ", ".join(restored) + " are back as they were.]"})
-    save(s)
-    return {"restored": restored}
+    session(sid)                       # a bad chat id is refused here, as before
+    return {"restored": RUNNER.undo(sid, turn)}
 
 
 @app.post("/api/stop/{sid}")

@@ -78,7 +78,14 @@ with httpx.stream("POST", "http://127.0.0.1:8800/v1/xyro/chat", headers=H, timeo
 Answering: `POST /v1/xyro/answer/{id}` with `{"answers": ["Red"], "other": ""}` for a `question`;
 `POST /v1/xyro/approval/{id}` with `{"approved": true}` for an `approval` (only writes, commands, MCP
 calls and skills; deletes, plans and self-edits can only be approved on the site);
-`POST /v1/xyro/stop/{session_id}` stops a chat.
+`POST /v1/xyro/stop/{session_id}` stops a chat; `POST /v1/xyro/undo/{session_id}/{turn}` puts back the
+files one reply changed (the turn from its `checkpoint` event; the chat must have finished).
+`GET /v1/xyro/original/{session_id}/{turn}?path=…` gives a text file as it was before that reply changed it
+(`{"path", "existed", "text"}`; only files that reply saved a copy of). The `session` event carries the reply's
+`turn`.
+
+`GET /v1/models` also gives each model's current name (`display`, its chosen one when Personality is on),
+its site command (`command`) and its first words (`greeting`, empty when it has none).
 
 ## 3. From a Roblox Studio plugin (Luau)
 

@@ -78,6 +78,20 @@ class Checkpoints:
     def changed(self, sid: str, turn: int) -> list[str]:
         return [e["path"] for e in self._manifest(sid, turn)]
 
+    def original(self, sid: str, turn: int, path: str | Path) -> tuple[str, Path | None] | None:
+        """How one file was before the turn: ("absent", None), ("file", backup path), or None if this turn
+        saved nothing for it (or only noted it: too big, a folder)."""
+        want = os.path.normcase(str(Path(path).resolve()))
+        for e in self._manifest(sid, turn):
+            if os.path.normcase(e["path"]) != want or not str(e.get("backup", "")).isdigit():
+                continue
+            if e["kind"] == "absent":
+                return "absent", None
+            if e["kind"] == "file":
+                return "file", self._dir(sid, turn) / e["backup"]
+            return None
+        return None
+
     def restore(self, sid: str, turn: int, only: list[str] | None = None) -> list[str]:
         """Put saved paths back, newest change first. `only`: the paths recorded when the turn ended;
         anything else in the manifest is ignored (the manifest is a file, so don't trust it alone)."""
