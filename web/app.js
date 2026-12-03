@@ -47,6 +47,7 @@ async function loadChats() {
 }
 // The chat list: grouped by date (pinned first), filtered by the search box. All text via textContent.
 function renderChats() {
+  if (state.renaming) return;                              // don't pull the list out from under a rename box
   const nav = $("#chat-list"); nav.replaceChildren();
   const q = $("#chat-search").value.trim();
   if (state.searchHits) {                                  // results of searching inside messages
@@ -81,15 +82,16 @@ function chatRow(c) {
   const del = el("button", "del", "✕"); del.title = "Delete chat";
   del.onclick = async (e) => { e.stopPropagation(); if (!confirm("Delete this chat?")) return; await api(`/api/session/${c.id}`, { method: "DELETE" }); if (c.id === state.session) newChat(); loadChats(); };
   row.append(del);
-  row.onclick = () => openChat(c.id);
+  row.onclick = (e) => { if (e.detail > 1) return; openChat(c.id); };   // the 2nd click of a double-click renames
   return row;
 }
 function renameInline(row, span, c) {
   const input = el("input", "rename"); input.value = c.title;
   span.replaceWith(input); input.focus(); input.select();
+  state.renaming = true;
   let done = false;
   const finish = async (keep) => {
-    if (done) return; done = true;
+    if (done) return; done = true; state.renaming = false;
     const t = input.value.trim();
     if (keep && t && t !== c.title) await api(`/api/session/${c.id}`, { method: "PATCH", body: JSON.stringify({ title: t }) });
     loadChats();
@@ -193,7 +195,11 @@ $("#outline-btn").onclick = (e) => {
   box.hidden = false;
 };
 document.addEventListener("click", (e) => { if (!e.target.closest(".outline-wrap")) $("#outline").hidden = true; });
-$("#toggle-side").onclick = () => toggleSidebar();
+$("#toggle-side").onclick = (e) => { e.stopPropagation(); toggleSidebar(); };
+// Narrow screens: a click anywhere outside the overlaid sidebar closes it.
+document.addEventListener("click", (e) => {
+  if (document.body.classList.contains("side-open") && !e.target.closest("#sidebar")) document.body.classList.remove("side-open");
+});
 $("#reveal").onclick = () => state.filesAbs && api("/api/reveal", { method: "POST", body: JSON.stringify({ path: state.filesAbs }) });
 
 function toggleSidebar() {
@@ -201,11 +207,13 @@ function toggleSidebar() {
   else { document.body.classList.toggle("side-hidden"); localStorage.setItem("xyro.sidebar", document.body.classList.contains("side-hidden") ? "hidden" : "shown"); }
 }
 function newChat() {
+  document.body.classList.remove("side-open");
   state.session = null; localStorage.removeItem("xyro.session");
   $("#messages").innerHTML = ""; $("#messages").append(welcome);
   $("#todos").hidden = true; $("#plan-mode").checked = false; syncPlan(); loadChats();
 }
 async function openChat(id) {
+  document.body.classList.remove("side-open");             // on narrow screens, get the sidebar out of the way
   const s = await (await api(`/api/session/${id}`)).json();
   state.session = id; localStorage.setItem("xyro.session", id);
   const box = $("#messages"); box.innerHTML = "";

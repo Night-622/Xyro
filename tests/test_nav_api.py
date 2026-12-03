@@ -58,3 +58,25 @@ def test_reveal_only_inside_the_workspace(tmp_path, monkeypatch):
     assert c.post("/api/reveal", headers=h, json={"path": "C:/Windows"}).status_code == 404
     assert c.post("/api/reveal", headers=h, json={"path": str(folder / ".xyro")}).status_code == 404
     assert len(opened) == 1
+
+
+# --- review fixes ------------------------------------------------------------------------------------
+def test_rename_and_pin_keep_the_chat_date(tmp_path, monkeypatch):
+    import os
+    import time
+    c, srv, h = client_with_chats(tmp_path, monkeypatch, [chat("old", "Old chat")])
+    f = tmp_path / "chats" / "old.json"
+    ninety_days_ago = time.time() - 90 * 86400
+    os.utime(f, (ninety_days_ago, ninety_days_ago))
+    c.patch("/api/session/old", headers=h, json={"pinned": True})
+    c.patch("/api/session/old", headers=h, json={"title": "Renamed"})
+    listed = {s["id"]: s for s in c.get("/api/sessions", headers=h).json()}
+    assert abs(listed["old"]["updated"] - ninety_days_ago) < 5 and listed["old"]["title"] == "Renamed"
+
+
+def test_listing_and_search_run_off_the_event_loop():
+    import inspect
+    import xyro.server as srv
+    # plain functions: FastAPI runs them in a worker thread, so reading many chat files can't stall streams
+    assert not inspect.iscoroutinefunction(srv.sessions)
+    assert not inspect.iscoroutinefunction(srv.search)

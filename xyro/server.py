@@ -123,7 +123,7 @@ def _chat_files(limit: int = 300):
 
 
 @app.get("/api/sessions")
-async def sessions(request: Request):
+def sessions(request: Request):       # plain def: FastAPI runs it in a worker thread (it reads many files)
     check(request)
     return [{"id": d["id"], "title": d.get("title", "Chat"), "updated": f.stat().st_mtime,
              "pinned": bool(d.get("pinned")), "source": d.get("source", "site"), "key_name": d.get("key_name")}
@@ -141,7 +141,11 @@ async def update_session(sid: str, request: Request):
         s["title"] = title
     if "pinned" in body:
         s["pinned"] = bool(body["pinned"])
+    f = RUNNER.chats / f"{sid}.json"
+    when = f.stat().st_mtime if f.exists() else None
     save(s)
+    if when is not None:               # renaming or pinning doesn't make an old chat "new"
+        os.utime(f, (when, when))
     return {"id": sid, "title": s["title"], "pinned": bool(s.get("pinned"))}
 
 
@@ -151,14 +155,23 @@ def _message_text(m: dict) -> str:
 
 
 @app.get("/api/search")
-async def search(request: Request, q: str = ""):
+def search(request: Request, q: str = ""):     # plain def: runs in a worker thread
     """Chats whose title or messages contain `q` (plain text, any case), newest first."""
     check(request)
     needle = q.strip().lower()
     if not needle:
         return []
     hits = []
-    for f, d in _chat_files(1000):
+    quick = '"' not in needle and "\\" not in needle and needle.isprintable()   # same text in the raw JSON file
+    files = sorted(RUNNER.chats.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:1000]
+    for f in files:
+        try:
+            raw = f.read_text(encoding="utf-8")
+            if quick and needle not in raw.lower():
+                continue                        # skip parsing chats that can't match
+            d = json.loads(raw)
+        except (OSError, ValueError):
+            continue
         texts = [d.get("title", "")] + [_message_text(m) for m in d.get("messages", []) if isinstance(m, dict)]
         for t in texts:
             i = t.lower().find(needle)
