@@ -205,9 +205,7 @@ async function runSlash(cmd) {
       if (b) b.click(); else note("Nothing to undo in this chat.");
       return null;
     }
-    case "skills": note("**Skills**
-" + (state.skills.map((k) => `- \`/${k.name}\` — ${k.description}`).join("
-") || "(none)")); return null;
+    case "skills": note("**Skills**\n" + (state.skills.map((k) => `- \`/${k.name}\` — ${k.description}`).join("\n") || "(none)")); return null;
     case "help": note(SLASH_HELP); return null;
     case "skill": return `Use the ${cmd.arg} skill. ${cmd.rest}`.trim();
     default: note(`Unknown command \`/${cmd.arg}\`. Type \`/help\` for the list.`); return null;
@@ -290,8 +288,7 @@ function helperEvent(v, ev) {
 function undoButton(v, cp) {
   const n = cp.files.length;
   const b = el("button", "undo", cp.undone ? "Changes undone" : `↶ Undo these changes (${n} ${n === 1 ? "file" : "files"})`);
-  b.title = cp.files.join("
-");
+  b.title = cp.files.join("\n");
   b.disabled = !!cp.undone;
   b.onclick = async () => {
     b.disabled = true;
