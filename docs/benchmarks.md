@@ -105,3 +105,15 @@ from E:, which the next engine step (pinning the most-used experts, prefetching 
 
 MTP writes 9% faster and reads 27% slower; writing is what you feel, and saved instructions make most
 prompt reading unnecessary, so MTP stays on. Nano writes about twice as fast as Xyro (50 tok/s).
+
+## Xyro (Qwen3.6-35B-A3B): MTP version tested (2026-12-03)
+
+| File | MTP | Writing |
+|---|---|---|
+| Original (kept) | off | **49.6 tok/s** (423 tok/s reading, warm) |
+| MTP version | on | 45.0 tok/s (46% of guesses accepted) |
+| MTP version | off | 49.1 tok/s |
+
+MTP makes Xyro slower: its experts live in RAM, so checking the extra guessed tokens costs more than it
+saves. Xyro keeps the original file; the 23 GB MTP download was removed. (A first run right after other
+models read prompts at only 97 tok/s: that was a cold file cache, gone on the next run.)

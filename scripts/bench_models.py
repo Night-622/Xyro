@@ -29,10 +29,12 @@ XYRO_SERVER = Path(__file__).resolve().parent.parent / "engine" / "build" / "xyr
 
 
 async def bench(model_id: str, placement: str | None, ubatch: int | None, threads: int | None, port: int,
-                exe: str = "llama", extra: list[str] | None = None, max_tokens: int = 220) -> str:
+                exe: str = "llama", extra: list[str] | None = None, max_tokens: int = 220,
+                file: str | None = None, mtp: bool | None = None) -> str:
     cfg = config.load()
     spec = cfg.models[model_id]
-    over = {k: v for k, v in (("placement", placement), ("ubatch", ubatch), ("threads", threads)) if v is not None}
+    over = {k: v for k, v in (("placement", placement), ("ubatch", ubatch), ("threads", threads),
+                              ("file", Path(file) if file else None), ("mtp", mtp)) if v is not None}
     spec = cfg.models[model_id] = dataclasses.replace(spec, **over)
     cfg.backend_port = port
     mgr = ModelManager(cfg)
@@ -61,7 +63,7 @@ async def bench(model_id: str, placement: str | None, ubatch: int | None, thread
         t = r.json()["timings"]
     finally:
         await mgr.shutdown()
-    label = spec.display + (" (Xyro engine)" if exe == "xyro" else "")
+    label = spec.display + (" (Xyro engine)" if exe == "xyro" else "") + (" MTP" if spec.mtp else "")
     return (f"| {label} | {spec.placement}{' ' + ' '.join(extra) if extra else ''} | {spec.ubatch or 'default'} | {spec.threads} | "
             f"{load_s:.0f} s | {t['prompt_per_second']:.0f} tok/s ({t['prompt_n']} tokens) | "
             f"{t['predicted_per_second']:.1f} tok/s |")
@@ -77,9 +79,12 @@ def main() -> None:
     p.add_argument("--exe", choices=["llama", "xyro"], default="llama")
     p.add_argument("--extra", default="", help="extra server arguments, e.g. \"-ngl 0 -ot exps=CPU\"")
     p.add_argument("--max-tokens", type=int, default=220)
+    p.add_argument("--file", help="another model file for the same model")
+    p.add_argument("--mtp", choices=["on", "off"])
     a = p.parse_args()
     print(asyncio.run(bench(a.model, a.placement, a.ubatch, a.threads, a.port, a.exe,
-                            a.extra.split() if a.extra else None, a.max_tokens)), flush=True)
+                            a.extra.split() if a.extra else None, a.max_tokens, a.file,
+                            None if a.mtp is None else a.mtp == "on")), flush=True)
 
 
 if __name__ == "__main__":
