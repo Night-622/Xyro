@@ -71,3 +71,69 @@ def test_model_is_claimed_before_the_run_starts(tmp_path):
     busy, active_after = asyncio.run(go())
     assert isinstance(busy, dict) and busy["busy"]["model"] == "M1"
     assert active_after == {}
+
+
+# --- approval policies for API keys ---------------------------------------------------------
+from xyro.runner import api_approve  # noqa: E402
+
+
+def test_policy_table():
+    table = {
+        "deny":    {"write": "deny", "command": "deny", "mcp": "deny", "skill": "deny",
+                    "delete": "deny", "self_edit": "deny", "plan": "deny", "other": "deny"},
+        "ask":     {"write": "ask", "command": "ask", "mcp": "ask", "skill": "ask",
+                    "delete": "ask", "self_edit": "ask", "plan": "ask", "other": "ask"},
+        "trusted": {"write": "allow", "command": "allow", "mcp": "allow", "skill": "allow",
+                    "delete": "ask", "self_edit": "ask", "plan": "ask", "other": "ask"},
+    }
+    for policy, kinds in table.items():
+        for kind, want in kinds.items():
+            assert api_approve(policy, kind) == want, (policy, kind)
+    assert api_approve("unknown-policy", "write") == "deny"
+
+
+class ApprovingAgent:
+    """Asks for one approval per kind given, then reports the answers as text."""
+    def __init__(self, kinds):
+        self.kinds = kinds
+
+    async def run(self, session, model_id, effort, ctx, command=None):
+        for k in self.kinds:
+            ok = await ctx.approve(f"do {k}", "details", k)
+            yield {"type": "text", "text": f"{k}={ok};"}
+
+
+def run_api(tmp_path, kinds, policy, lookup=None, timeout=0.2):
+    r = make_runner(tmp_path, ApprovingAgent(kinds))
+    r.approval_timeout = timeout
+    key = {"id": "k1", "name": "script", "policy": policy}
+    seen_pending = []
+
+    async def go():
+        q = r.start_chat("api-1", "go", "m1", source="api", key=key,
+                         key_lookup=lookup or (lambda kid: key))
+        out = []
+        while (ev := await q.get()) is not None:
+            if ev["type"] == "approval":
+                seen_pending.append(dict(r.pending))
+            out.append(ev)
+        return "".join(e["text"] for e in out if e["type"] == "text")
+
+    return asyncio.run(go()), seen_pending, r
+
+
+def test_deny_policy_never_asks(tmp_path):
+    text, pending, _ = run_api(tmp_path, ["write", "command"], "deny")
+    assert text == "write=False;command=False;" and pending == []
+
+
+def test_trusted_allows_write_but_asks_for_delete(tmp_path):
+    text, pending, r = run_api(tmp_path, ["write", "delete"], "trusted")
+    assert text == "write=True;delete=False;"              # nobody answered the delete in time
+    assert len(pending) == 1 and list(pending[0].values())[0]["kind"] == "delete"
+    assert r.pending == {}                                   # cleaned up after the timeout
+
+
+def test_revoked_key_is_refused_mid_run(tmp_path):
+    text, pending, _ = run_api(tmp_path, ["write"], "trusted", lookup=lambda kid: None)
+    assert text == "write=False;" and pending == []

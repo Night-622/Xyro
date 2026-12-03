@@ -356,7 +356,27 @@ function setProg(v, prog, text, elapsed) {
   v.body.append(prog);  // keep it at the bottom of the reply
 }
 function setBusy(b) { state.busy = b; $("#send").hidden = b; $("#stop").hidden = !b; }
-async function refreshStatus() { try { const r = await (await fetch("/api/models")).json(); state.models = r.models; renderModels(r.status); } catch {} }
+async function refreshStatus() {
+  try { const r = await (await fetch("/api/models")).json(); state.models = r.models; renderModels(r.status); } catch {}
+  refreshPending();
+}
+// Approvals from other apps using an API key wait here until you answer (or 10 minutes pass).
+async function refreshPending() {
+  let list = [];
+  try { list = await (await api("/api/pending")).json(); } catch { return; }
+  const box = $("#pending"); box.replaceChildren(); box.hidden = !list.length;
+  if (!list.length) return;
+  box.append(el("div", "pending-head", `⏳ Waiting for you: ${list.length} request${list.length > 1 ? "s" : ""} from apps using your API keys`));
+  for (const p of list) {
+    const c = el("div", "pending-item");
+    c.append(el("strong", null, `${p.key_name}: ${p.title}`), el("pre", null, p.detail.slice(0, 4000)));
+    const row = el("div", "row");
+    const yes = el("button", "primary", "Approve"), no = el("button", null, "Deny");
+    const answer = async (ok) => { yes.disabled = no.disabled = true; await api(`/api/approval/${p.id}`, { method: "POST", body: JSON.stringify({ approved: ok, always: false }) }); refreshPending(); };
+    yes.onclick = () => answer(true); no.onclick = () => answer(false);
+    row.append(yes, no); c.append(row); box.append(c);
+  }
+}
 
 // ---------- attachments ----------
 async function uploadFiles(fileList) {

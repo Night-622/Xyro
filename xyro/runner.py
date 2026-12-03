@@ -22,6 +22,21 @@ SID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")   # chat ids become file names: no
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 
 
+# --- approvals (protected) ---
+# Kinds a "trusted" API key may do without asking. Deletes, self-edits and plans always need Michael.
+TRUSTED_KINDS = {"write", "command", "mcp", "skill"}
+
+
+def api_approve(policy: str, kind: str) -> str:
+    """What an API key's policy means for one approval: "allow", "deny" or "ask" (on the site)."""
+    if policy == "ask":
+        return "ask"
+    if policy == "trusted":
+        return "allow" if kind in TRUSTED_KINDS else "ask"
+    return "deny"
+# --- end approvals ---
+
+
 def busy_conflict(active: dict[str, str], sid: str, model_id: str) -> str | None:
     """Another running chat that needs a different model (only one model fits in memory)."""
     return next((other for other, m in active.items() if other != sid and m != model_id), None)
@@ -51,6 +66,8 @@ class Runner:
         self.approvals: dict[str, asyncio.Future] = {}
         self.questions: dict[str, asyncio.Future] = {}
         self.servable: set[str] = set()                # files outside Xyro Files the page may show
+        self.pending: dict[str, dict] = {}             # approvals from API chats, waiting on the site
+        self.approval_timeout = 600.0                  # seconds an API chat waits for Michael
 
     # --- chats on disk -------------------------------------------------------
     def session(self, sid: str) -> dict:
@@ -79,7 +96,8 @@ class Runner:
     # --- a run ------------------------------------------------------------------
     def start_chat(self, sid: str, message: str, model_id: str, *, effort: str = "medium",
                    plan_mode: bool | None = None, attachments=(), command: str | None = None,
-                   source: str = "site") -> asyncio.Queue | dict:
+                   source: str = "site", key: dict | None = None, key_lookup=None,
+                   questions: bool = True) -> asyncio.Queue | dict:
         """Start a run. Returns its event queue (ends with None), or {"busy": event} if another model
         is busy. Raises ValueError for a bad chat id or model."""
         s = self.session(sid)
@@ -123,17 +141,34 @@ class Runner:
         # --- approvals (protected) ---
         # Xyro's self-edits can't change this block (see selfedit.py).
         async def approve(title: str, detail: str, kind: str) -> bool:
-            if s.get("auto", {}).get(kind) and kind not in ("delete", "plan", "self_edit"):
+            if key is not None:                 # an API chat: the key's live policy decides
+                live = key_lookup(key["id"]) if key_lookup else None   # revoked -> None -> refused
+                decision = api_approve(live["policy"], kind) if live else "deny"
+                if decision != "ask":
+                    await emit({"type": "approval_auto", "title": title, "kind": kind,
+                                "approved": decision == "allow"})
+                    return decision == "allow"
+            elif s.get("auto", {}).get(kind) and kind not in ("delete", "plan", "self_edit"):
                 return True
             aid = uuid.uuid4().hex[:10]
             fut = asyncio.get_running_loop().create_future()
             self.approvals[aid] = fut
+            if key is not None:                 # shown in the site's Waiting-for-you panel
+                self.pending[aid] = {"id": aid, "title": title, "detail": detail, "kind": kind, "session": sid,
+                                     "key_name": key.get("name", "API"), "created": time.time()}
             await emit({"type": "approval", "id": aid, "title": title, "detail": detail, "kind": kind})
             try:
-                ok, always = await fut
+                if key is None:
+                    ok, always = await fut
+                else:
+                    try:
+                        ok, always = await asyncio.wait_for(fut, self.approval_timeout)
+                    except TimeoutError:
+                        ok, always = False, False
             finally:
                 self.approvals.pop(aid, None)
-            if ok and always:
+                self.pending.pop(aid, None)
+            if ok and always and key is None:
                 s.setdefault("auto", {})[kind] = True
             await emit({"type": "approval_done", "id": aid, "approved": ok})
             return ok
@@ -145,14 +180,18 @@ class Runner:
             self.questions[qid] = fut
             await emit({"type": "question", "id": qid, "question": question, "options": options, "multi": multi})
             try:
-                reply = await fut
+                try:
+                    reply = await (fut if key is None else asyncio.wait_for(fut, self.approval_timeout))
+                except TimeoutError:
+                    reply = {"answers": [], "other": ""}
             finally:
                 self.questions.pop(qid, None)
             await emit({"type": "question_done", "id": qid, **reply})
             return reply
 
         ctx = ToolContext(cfg=self.cfg, session=s, approve=approve, emit=emit, models=self.models,
-                          model_id=model_id, ask=ask, checkpoint=lambda p: self.checkpoints.save(sid, turn, p))
+                          model_id=model_id, ask=ask if questions else None,
+                          checkpoint=lambda p: self.checkpoints.save(sid, turn, p))
 
         async def worker():
             reply = {"role": "assistant", "model": model_id, "items": []}

@@ -175,6 +175,13 @@ async def approval(aid: str, request: Request):
 # --- end approvals ---
 
 
+@app.get("/api/pending")
+async def pending(request: Request):
+    """Approvals from API chats, waiting for Michael on the site."""
+    check(request)
+    return sorted(RUNNER.pending.values(), key=lambda p: p["created"])
+
+
 @app.post("/api/selfedit/rollback")
 async def selfedit_rollback(request: Request):
     check(request)

@@ -166,3 +166,7 @@ details.helper summary { cursor: pointer; color: var(--accent2); }
 .helper-log .bad { color: var(--bad); }
 .helper-out { font-size: 14px; }
 .approval.selfedit pre { max-height: 420px; overflow: auto; font-size: 12px; }
+#pending { margin: 10px auto; max-width: 860px; width: calc(100% - 40px); border: 1px solid #e0a63a; border-radius: 12px; padding: 10px 14px; background: color-mix(in srgb, #e0a63a 10%, transparent); }
+#pending .pending-head { font-weight: 600; margin-bottom: 6px; }
+#pending .pending-item { border-top: 1px solid color-mix(in srgb, #e0a63a 40%, transparent); padding: 8px 0; }
+#pending pre { max-height: 160px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
