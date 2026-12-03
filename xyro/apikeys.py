@@ -80,6 +80,10 @@ class KeyStore:
                     return True
         return False
 
+    def get(self, key_id: str) -> dict | None:
+        """A key's current record (None once revoked)."""
+        return next((self._public(k) for k in self._load() if k.get("id") == key_id), None)
+
     def verify(self, plain: str | None) -> dict | None:
         """The key's record if `plain` is a live key, else None. Compared in constant time."""
         if not plain or not plain.startswith("xyro_") or len(plain) != 37:

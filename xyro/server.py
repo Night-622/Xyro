@@ -22,6 +22,8 @@ from fastapi.staticfiles import StaticFiles
 from . import config
 from .agent import Agent
 from .models import ModelError, ModelManager
+from .api import make_router
+from .apikeys import KeyStore
 from .runner import Runner, busy_conflict  # noqa: F401 (busy_conflict re-exported)
 from .mcp import HUB
 from .selfedit import rollback
@@ -69,6 +71,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Xyro", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=WEB), name="static")
+KEYS = KeyStore(CFG.workspace / ".xyro" / "api-keys.json")
+app.include_router(make_router(RUNNER, KEYS, CFG))   # /v1/... for other apps, with API keys
 
 
 def check(request: Request) -> None:

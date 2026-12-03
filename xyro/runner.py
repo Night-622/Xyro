@@ -67,6 +67,7 @@ class Runner:
         self.questions: dict[str, asyncio.Future] = {}
         self.servable: set[str] = set()                # files outside Xyro Files the page may show
         self.pending: dict[str, dict] = {}             # approvals from API chats, waiting on the site
+        self.owner: dict[str, str] = {}                # approval/question id -> chat id
         self.approval_timeout = 600.0                  # seconds an API chat waits for Michael
 
     # --- chats on disk -------------------------------------------------------
@@ -153,6 +154,7 @@ class Runner:
             aid = uuid.uuid4().hex[:10]
             fut = asyncio.get_running_loop().create_future()
             self.approvals[aid] = fut
+            self.owner[aid] = sid
             if key is not None:                 # shown in the site's Waiting-for-you panel
                 self.pending[aid] = {"id": aid, "title": title, "detail": detail, "kind": kind, "session": sid,
                                      "key_name": key.get("name", "API"), "created": time.time()}
@@ -168,6 +170,7 @@ class Runner:
             finally:
                 self.approvals.pop(aid, None)
                 self.pending.pop(aid, None)
+                self.owner.pop(aid, None)
             if ok and always and key is None:
                 s.setdefault("auto", {})[kind] = True
             await emit({"type": "approval_done", "id": aid, "approved": ok})
@@ -178,6 +181,7 @@ class Runner:
             qid = uuid.uuid4().hex[:10]
             fut = asyncio.get_running_loop().create_future()
             self.questions[qid] = fut
+            self.owner[qid] = sid
             await emit({"type": "question", "id": qid, "question": question, "options": options, "multi": multi})
             try:
                 try:
@@ -186,6 +190,7 @@ class Runner:
                     reply = {"answers": [], "other": ""}
             finally:
                 self.questions.pop(qid, None)
+                self.owner.pop(qid, None)
             await emit({"type": "question_done", "id": qid, **reply})
             return reply
 
@@ -220,11 +225,12 @@ class Runner:
         return queue
 
     def stop(self, sid: str) -> None:
+        """Stop one chat: its waiting approvals become "no" and its questions "no answer"."""
         if sid in self.sessions:
             self.sessions[sid]["stop"] = True
-        for fut in list(self.approvals.values()):
-            if not fut.done():
+        for aid, fut in list(self.approvals.items()):
+            if self.owner.get(aid) == sid and not fut.done():
                 fut.set_result((False, False))
-        for fut in list(self.questions.values()):  # a waiting question must not hang a stopped chat
-            if not fut.done():
+        for qid, fut in list(self.questions.items()):  # a waiting question must not hang a stopped chat
+            if self.owner.get(qid) == sid and not fut.done():
                 fut.set_result({"answers": [], "other": ""})

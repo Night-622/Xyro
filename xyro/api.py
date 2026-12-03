@@ -1,0 +1,273 @@
+"""The API other apps use, with the keys Michael creates on the site.
+
+- OpenAI-compatible: GET /v1/models, POST /v1/chat/completions. Without `tools` the full Xyro agent
+  answers; with `tools` the request goes straight to the model, for clients that run their own tool loop.
+- Native: POST /v1/xyro/chat streams the same events the site gets (progress, tools, questions, approvals).
+"""
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from pathlib import Path
+from typing import AsyncIterator, Awaitable, Callable
+
+import httpx
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from .apikeys import KeyStore
+from .config import Config
+from .progress import with_heartbeats
+from .prompt import chat_context
+from .runner import TRUSTED_KINDS, Runner, busy_conflict
+
+EFFORTS = {"none": "low", "minimal": "low", "low": "low", "medium": "medium", "high": "high", "max": "max"}
+Proxy = Callable[[str, dict], Awaitable[dict | AsyncIterator[bytes]]]
+
+
+def _err(status: int, message: str, type_: str, code: str | None = None) -> JSONResponse:
+    return JSONResponse({"error": {"message": message, "type": type_, "code": code}}, status_code=status)
+
+
+def _sse(obj) -> str:
+    return f"data: {obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False)}\n\n"
+
+
+def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None = None) -> APIRouter:
+    router = APIRouter()
+
+    def key_of(request: Request) -> dict | None:
+        auth = request.headers.get("authorization", "")
+        plain = auth[7:].strip() if auth.lower().startswith("bearer ") else request.headers.get("x-api-key")
+        return keys.verify(plain)
+
+    def unauthorized() -> JSONResponse:
+        return _err(401, "Missing or invalid Xyro API key. Create one on the Xyro site (Keys).", "invalid_api_key",
+                    "invalid_api_key")
+
+    def available(model_id: str) -> bool:
+        spec = cfg.models.get(model_id)
+        return bool(spec and spec.available())
+
+    def own_session(raw: str | None, key: dict, prefix: str = "api-"):
+        """The chat for this key: ids are prefixed so they never clash with site chats."""
+        sid = (raw or uuid.uuid4().hex[:12]).strip()
+        sid = sid if sid.startswith("api-") else prefix + sid
+        try:
+            s = runner.session(sid)
+        except ValueError as e:
+            return None, _err(400, str(e), "invalid_request_error")
+        if s.get("key_id") and s["key_id"] != key["id"]:
+            return None, _err(403, "That chat belongs to another API key.", "permission_error")
+        s["key_id"], s["key_name"] = key["id"], key["name"]
+        return s, None
+
+    def owns(key: dict, sid: str | None) -> bool:
+        return bool(sid) and runner.sessions.get(sid, {}).get("key_id") == key["id"]
+
+    # --- models ------------------------------------------------------------------------
+    @router.get("/v1/models")
+    async def models(request: Request):
+        if not key_of(request):
+            return unauthorized()
+        return {"object": "list", "data": [{"id": m.id, "object": "model", "created": 0, "owned_by": "xyro",
+                                            "name": m.display} for m in cfg.models.values() if m.available()]}
+
+    # --- native -------------------------------------------------------------------------
+    @router.post("/v1/xyro/chat")
+    async def native_chat(request: Request):
+        key = key_of(request)
+        if not key:
+            return unauthorized()
+        body = await request.json()
+        model_id = body.get("model") or cfg.default_model
+        if not available(model_id):
+            return _err(404, f"Model {model_id!r} isn't available.", "invalid_request_error", "model_not_found")
+        s, error = own_session(body.get("session_id"), key)
+        if error:
+            return error
+        if body.get("project"):
+            folder = Path(str(body["project"])).expanduser().resolve()
+            if not folder.is_dir():
+                return _err(400, f"No such folder: {folder}", "invalid_request_error")
+            s["project"], s["context"] = str(folder), chat_context(cfg, folder)
+        q = runner.start_chat(s["id"], str(body.get("message") or ""), model_id,
+                              effort=EFFORTS.get(str(body.get("effort", "medium")), "medium"),
+                              plan_mode=body.get("plan_mode"), source="api", key=key, key_lookup=keys.get)
+
+        async def stream():
+            yield _sse({"type": "session", "id": s["id"], "title": s["title"]})
+            if isinstance(q, dict):
+                yield _sse(q["busy"])
+            else:
+                async for ev in with_heartbeats(q, 3.0):
+                    yield _sse(ev)
+            yield _sse({"type": "done"})
+        return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+    @router.post("/v1/xyro/approval/{aid}")
+    async def native_approval(aid: str, request: Request):
+        key = key_of(request)
+        if not key:
+            return unauthorized()
+        p = runner.pending.get(aid)
+        if not p or not owns(key, p["session"]):
+            return _err(404, "No such approval for this key.", "invalid_request_error")
+        if p["kind"] not in TRUSTED_KINDS:
+            return _err(403, "Only Michael can approve this, on the Xyro site.", "permission_error")
+        fut = runner.approvals.get(aid)
+        if fut and not fut.done():
+            fut.set_result((bool((await request.json()).get("approved")), False))
+        return {"ok": True}
+
+    @router.post("/v1/xyro/answer/{qid}")
+    async def native_answer(qid: str, request: Request):
+        key = key_of(request)
+        if not key:
+            return unauthorized()
+        if not owns(key, runner.owner.get(qid)):
+            return _err(404, "No such question for this key.", "invalid_request_error")
+        body = await request.json()
+        fut = runner.questions.get(qid)
+        if fut and not fut.done():
+            fut.set_result({"answers": [str(a) for a in body.get("answers", [])], "other": str(body.get("other", ""))})
+        return {"ok": True}
+
+    @router.post("/v1/xyro/stop/{sid}")
+    async def native_stop(sid: str, request: Request):
+        key = key_of(request)
+        if not key:
+            return unauthorized()
+        if not owns(key, sid):
+            return _err(404, "No such chat for this key.", "invalid_request_error")
+        runner.stop(sid)
+        return {"ok": True}
+
+    # --- OpenAI-compatible ---------------------------------------------------------------------
+    @router.post("/v1/chat/completions")
+    async def chat_completions(request: Request):
+        key = key_of(request)
+        if not key:
+            return unauthorized()
+        body = await request.json()
+        model_id = body.get("model") or cfg.default_model
+        if not available(model_id):
+            return _err(404, f"The model {model_id!r} does not exist here. Use one of: "
+                        + ", ".join(m.id for m in cfg.models.values() if m.available()),
+                        "invalid_request_error", "model_not_found")
+        if body.get("tools"):
+            return await passthrough(model_id, body)
+        return await full_agent(model_id, body, key)
+
+    async def passthrough(model_id: str, body: dict):
+        """The client runs its own tools: give it the plain model, nothing of Xyro's."""
+        other = busy_conflict(runner.active, "", model_id)
+        if other:
+            return _err(409, f"{cfg.models[runner.active[other]].display} is busy with another chat.",
+                        "server_busy", "model_busy")
+        tag = "api-pass-" + uuid.uuid4().hex[:6]
+        runner.active[tag] = model_id
+        try:
+            res = await (proxy or default_proxy)(model_id, body)
+        except Exception:
+            runner.active.pop(tag, None)
+            raise
+        if isinstance(res, dict):
+            runner.active.pop(tag, None)
+            return JSONResponse(res)
+
+        async def relay():
+            try:
+                async for part in res:
+                    yield part
+            finally:
+                runner.active.pop(tag, None)
+        return StreamingResponse(relay(), media_type="text/event-stream")
+
+    async def default_proxy(model_id: str, body: dict):
+        await runner.models.ensure(model_id)
+        url = f"{runner.models.base_url}/v1/chat/completions"
+        if not body.get("stream"):
+            async with httpx.AsyncClient(timeout=httpx.Timeout(None, connect=10)) as client:
+                return (await client.post(url, json=body)).json()
+
+        async def chunks():
+            async with httpx.AsyncClient(timeout=httpx.Timeout(None, connect=10)) as client:
+                async with client.stream("POST", url, json=body) as r:
+                    async for part in r.aiter_raw():
+                        yield part
+        return chunks()
+
+    async def full_agent(model_id: str, body: dict, key: dict):
+        msgs = [m for m in body.get("messages", []) if isinstance(m, dict)]
+        system = "\n\n".join(_text(m) for m in msgs if m.get("role") in ("system", "developer"))
+        convo = [m for m in msgs if m.get("role") in ("user", "assistant")]
+        if not convo or convo[-1].get("role") != "user":
+            return _err(400, "The last message must be from the user.", "invalid_request_error")
+        s, error = own_session(None, key, prefix="api-oa-")
+        if error:
+            return error
+        s["messages"] = [{"role": m["role"], "content": _text(m)} for m in convo[:-1]]
+        message = _text(convo[-1])
+        if system:  # the caller's instructions travel with the conversation, not Xyro's own
+            first = next((m for m in s["messages"] if m["role"] == "user"), None)
+            note = f"[Caller's instructions]\n{system}\n[/Caller's instructions]\n\n"
+            if first:
+                first["content"] = note + first["content"]
+            else:
+                message = note + message
+        q = runner.start_chat(s["id"], message, model_id,
+                              effort=EFFORTS.get(str(body.get("reasoning_effort", "medium")), "medium"),
+                              source="api-openai", key=key, key_lookup=keys.get, questions=False)
+        if isinstance(q, dict):
+            return _err(409, f"{q['busy']['model']} is busy with another chat.", "server_busy", "model_busy")
+        cid, created = "chatcmpl-" + uuid.uuid4().hex[:16], int(time.time())
+
+        def chunk(delta: dict, finish: str | None = None) -> dict:
+            return {"id": cid, "object": "chat.completion.chunk", "created": created, "model": model_id,
+                    "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+
+        if body.get("stream"):
+            async def stream():
+                yield _sse(chunk({"role": "assistant", "content": ""}))
+                while (ev := await q.get()) is not None:
+                    d = _delta(ev)
+                    if d:
+                        yield _sse(chunk(d))
+                yield _sse(chunk({}, "stop"))
+                yield _sse("[DONE]")
+            return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+        text = ""
+        while (ev := await q.get()) is not None:
+            text += _delta(ev).get("content", "")
+        completion = max(1, len(text) // 4)                    # estimate: the agent may run several steps
+        used = int(s.get("ctx_used", 0))
+        return {"id": cid, "object": "chat.completion", "created": created, "model": model_id,
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": max(0, used - completion), "completion_tokens": completion,
+                          "total_tokens": max(used, completion)}}
+
+    return router
+
+
+def _text(m: dict) -> str:
+    c = m.get("content")
+    if isinstance(c, list):
+        return "\n".join(p.get("text", "") for p in c if isinstance(p, dict) and p.get("type") == "text")
+    return str(c or "")
+
+
+def _delta(ev: dict) -> dict:
+    """One Xyro event as an OpenAI delta: answer text as content, tool activity as reasoning."""
+    t = ev.get("type")
+    if t == "text":
+        return {"content": ev["text"]}
+    if t == "tool_start":
+        return {"reasoning_content": f"\n[{ev['name']}] "}
+    if t == "tool_end":
+        return {"reasoning_content": "done" if ev.get("ok") else f"failed: {str(ev.get('text', ''))[:200]}"}
+    if t == "error":
+        return {"content": f"\n[Xyro error: {ev['text']}]"}
+    return {}
