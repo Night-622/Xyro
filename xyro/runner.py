@@ -1,0 +1,191 @@
+"""Running a chat: one place for the site and the API.
+
+A Runner holds every chat's state (sessions, the chat that is running on each model, approvals and
+questions waiting for the user) and starts runs. The site and the API both call start_chat().
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+import uuid
+from pathlib import Path
+
+from .agent import Agent, _image_part
+from .checkpoints import Checkpoints
+from .config import Config
+from .models import ModelError, ModelManager
+from .tools import ToolContext
+
+SID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")   # chat ids become file names: nothing else allowed
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+
+
+def busy_conflict(active: dict[str, str], sid: str, model_id: str) -> str | None:
+    """Another running chat that needs a different model (only one model fits in memory)."""
+    return next((other for other, m in active.items() if other != sid and m != model_id), None)
+
+
+def record(reply: dict, ev: dict) -> None:
+    """Keep a compact copy of what the page showed, so old chats reload the same way."""
+    items = reply["items"]
+    t = ev["type"]
+    if t in ("text", "thinking"):
+        if items and items[-1]["type"] == t:
+            items[-1]["text"] += ev["text"]
+        else:
+            items.append({"type": t, "text": ev["text"]})
+    elif t in ("tool_start", "tool_end", "error"):
+        items.append({k: v for k, v in ev.items()})
+
+
+class Runner:
+    def __init__(self, cfg: Config, models: ModelManager, agent: Agent):
+        self.cfg, self.models, self.agent = cfg, models, agent
+        self.chats = cfg.workspace / ".xyro" / "chats"
+        self.chats.mkdir(parents=True, exist_ok=True)
+        self.checkpoints = Checkpoints(cfg.workspace / ".xyro" / "checkpoints")
+        self.sessions: dict[str, dict] = {}
+        self.active: dict[str, str] = {}               # chat id -> model id, for running chats
+        self.approvals: dict[str, asyncio.Future] = {}
+        self.questions: dict[str, asyncio.Future] = {}
+        self.servable: set[str] = set()                # files outside Xyro Files the page may show
+
+    # --- chats on disk -------------------------------------------------------
+    def session(self, sid: str) -> dict:
+        if not SID_RE.match(sid or ""):
+            raise ValueError("chat ids may only use letters, digits, - and _")
+        if sid not in self.sessions:
+            f = self.chats / f"{sid}.json"
+            if f.exists():
+                self.sessions[sid] = json.loads(f.read_text(encoding="utf-8"))
+            else:
+                self.sessions[sid] = {"id": sid, "title": "New chat", "created": time.time(), "messages": [],
+                                      "todos": [], "plan_mode": False, "auto": {}, "ui": []}
+        s = self.sessions[sid]
+        s["stop"] = False
+        return s
+
+    def save(self, s: dict) -> None:
+        data = {k: v for k, v in s.items() if k != "stop"}
+        (self.chats / f"{s['id']}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def busy_event(self, other: str) -> dict:
+        o = self.sessions.get(other, {})
+        return {"type": "busy", "model": self.cfg.models[self.active[other]].display, "session": other,
+                "title": o.get("title", "another chat")}
+
+    # --- a run ------------------------------------------------------------------
+    def start_chat(self, sid: str, message: str, model_id: str, *, effort: str = "medium",
+                   plan_mode: bool | None = None, attachments=(), command: str | None = None,
+                   source: str = "site") -> asyncio.Queue | dict:
+        """Start a run. Returns its event queue (ends with None), or {"busy": event} if another model
+        is busy. Raises ValueError for a bad chat id or model."""
+        s = self.session(sid)
+        if model_id not in self.cfg.models:
+            raise ValueError("unknown model")
+        other = busy_conflict(self.active, sid, model_id)
+        if other:  # don't switch models under a running chat
+            return {"busy": self.busy_event(other)}
+        self.active[sid] = model_id      # claimed now, so a second request can't slip in
+        s.setdefault("source", source)
+        if plan_mode is not None:
+            s["plan_mode"] = bool(plan_mode)
+        text = (message or "").strip()
+        attachments = [a for a in attachments if Path(a).is_file()]
+        if not s["messages"] and text:
+            s["title"] = text[:60]
+
+        spec = self.cfg.models[model_id]
+        sees = bool(spec.vision and spec.vision.is_file())
+        parts: list = [{"type": "text", "text": text or "(see attachments)"}]
+        notes = []
+        for a in attachments:
+            self.servable.add(str(Path(a).resolve()))
+            if Path(a).suffix.lower() in IMAGE_EXT and sees:
+                parts.append(_image_part(a))
+                notes.append(f"image {a} (attached, you can see it)")
+            else:
+                notes.append(f"file {a}")
+        if notes:
+            parts[0]["text"] += "\n\n[Attached: " + "; ".join(notes) + "]"
+        if command != "compact":
+            s["messages"].append({"role": "user", "content": parts if len(parts) > 1 else parts[0]["text"]})
+        s["turn"] = turn = s.get("turn", 0) + 1
+        s.setdefault("ui", []).append({"role": "user", "text": text, "files": attachments, "model": model_id})
+
+        queue: asyncio.Queue = asyncio.Queue()
+
+        async def emit(ev: dict) -> None:
+            await queue.put(ev)
+
+        # --- approvals (protected) ---
+        # Xyro's self-edits can't change this block (see selfedit.py).
+        async def approve(title: str, detail: str, kind: str) -> bool:
+            if s.get("auto", {}).get(kind) and kind not in ("delete", "plan", "self_edit"):
+                return True
+            aid = uuid.uuid4().hex[:10]
+            fut = asyncio.get_running_loop().create_future()
+            self.approvals[aid] = fut
+            await emit({"type": "approval", "id": aid, "title": title, "detail": detail, "kind": kind})
+            try:
+                ok, always = await fut
+            finally:
+                self.approvals.pop(aid, None)
+            if ok and always:
+                s.setdefault("auto", {})[kind] = True
+            await emit({"type": "approval_done", "id": aid, "approved": ok})
+            return ok
+        # --- end approvals ---
+
+        async def ask(question: str, options: list[dict], multi: bool) -> dict:
+            qid = uuid.uuid4().hex[:10]
+            fut = asyncio.get_running_loop().create_future()
+            self.questions[qid] = fut
+            await emit({"type": "question", "id": qid, "question": question, "options": options, "multi": multi})
+            try:
+                reply = await fut
+            finally:
+                self.questions.pop(qid, None)
+            await emit({"type": "question_done", "id": qid, **reply})
+            return reply
+
+        ctx = ToolContext(cfg=self.cfg, session=s, approve=approve, emit=emit, models=self.models,
+                          model_id=model_id, ask=ask, checkpoint=lambda p: self.checkpoints.save(sid, turn, p))
+
+        async def worker():
+            reply = {"role": "assistant", "model": model_id, "items": []}
+            try:
+                async for ev in self.agent.run(s, model_id, effort, ctx, command=command):
+                    for f in ev.get("files", []) or []:
+                        self.servable.add(str(Path(f).resolve()))
+                    await queue.put(ev)
+                    record(reply, ev)
+            except ModelError as e:
+                await queue.put({"type": "error", "text": str(e)})
+            except Exception as e:  # report, never hang the caller
+                await queue.put({"type": "error", "text": f"{type(e).__name__}: {e}"})
+            finally:
+                if self.active.get(sid) == model_id:
+                    self.active.pop(sid, None)
+                changed = self.checkpoints.changed(sid, turn)
+                if changed:
+                    reply["checkpoint"] = {"turn": turn, "files": changed}
+                    await queue.put({"type": "checkpoint", "turn": turn, "files": changed})
+                s["ui"].append(reply)
+                self.save(s)
+                await queue.put(None)
+
+        asyncio.create_task(worker())
+        return queue
+
+    def stop(self, sid: str) -> None:
+        if sid in self.sessions:
+            self.sessions[sid]["stop"] = True
+        for fut in list(self.approvals.values()):
+            if not fut.done():
+                fut.set_result((False, False))
+        for fut in list(self.questions.values()):  # a waiting question must not hang a stopped chat
+            if not fut.done():
+                fut.set_result({"answers": [], "other": ""})
