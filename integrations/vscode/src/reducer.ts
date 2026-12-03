@@ -287,7 +287,7 @@ export function changedSince(s: ChatState, since: number): { index: number; item
 
 /** What the panel gets for one item: Markdown already turned into safe HTML. */
 export function viewItem(item: Item): Item & { html?: string } {
-  if (item.kind === "text") return { ...item, html: renderMarkdown(item.text) };
+  if (item.kind === "text" || item.kind === "note") return { ...item, html: renderMarkdown(item.text) };
   if (item.kind === "helper") return { ...item, html: renderMarkdown(item.text) };
   if (item.kind === "approval" && (item.approvalKind === "skill" || item.approvalKind === "plan")) {
     return { ...item, html: renderMarkdown(item.detail) };

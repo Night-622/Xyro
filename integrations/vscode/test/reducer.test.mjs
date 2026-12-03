@@ -195,3 +195,8 @@ test("viewItem renders text as safe HTML", () => {
   const v = viewItem(s.items[0]);
   assert.equal(v.html, "<p><strong>hi</strong> &lt;b&gt;x&lt;/b&gt;</p>");
 });
+
+test("viewItem renders notes as safe HTML too", () => {
+  const s = run({ type: "x_note", text: "Run **Xyro: Set API key** <i>" });
+  assert.equal(viewItem(s.items[0]).html, "<p>Run <strong>Xyro: Set API key</strong> &lt;i&gt;</p>");
+});
