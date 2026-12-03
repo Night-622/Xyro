@@ -1,18 +1,21 @@
 from .base import Tool, ToolContext, ToolResult
-from . import files, media, system
+from . import design, files, media, system
 
-ALL_TOOLS: dict[str, Tool] = {t.name: t for t in files.TOOLS + system.TOOLS + media.TOOLS}
+ALL_TOOLS: dict[str, Tool] = {t.name: t for t in files.TOOLS + system.TOOLS + media.TOOLS + design.TOOLS}
+DESIGN_ONLY = {"design_frame"}     # only in chats started from the Design page
 
 
 # Helpers work alone on one task: they can't start helpers, ask the user, plan, or change Xyro itself.
 HELPER_BANNED = {"delegate", "ask_user", "submit_plan", "propose_change"}
 
 
-def tools_for(model_media: bool, plan_mode: bool, helper: bool = False) -> list[Tool]:
+def tools_for(model_media: bool, plan_mode: bool, helper: bool = False, design_chat: bool = False) -> list[Tool]:
     """Media tools only for Xyro / Max / Ultra; planning mode only gets look-but-don't-touch tools."""
     out = []
     for t in ALL_TOOLS.values():
         if helper and t.name in HELPER_BANNED:
+            continue
+        if t.name in DESIGN_ONLY and not design_chat:
             continue
         if t.media and not model_media:
             continue

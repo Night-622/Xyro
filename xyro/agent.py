@@ -93,7 +93,7 @@ class Agent:
                 await compact(self.models.base_url, session, limit)
                 yield {"type": "status", "text": ""}
             plan_mode = bool(session.get("plan_mode"))
-            tools = tools_for(spec.media, plan_mode, helper=helper)
+            tools = tools_for(spec.media, plan_mode, helper=helper, design_chat=bool(session.get("design_project")))
             if read_only:
                 tools = [t for t in tools if t.read_only]
             schemas = [t.schema() for t in tools]

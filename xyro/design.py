@@ -341,6 +341,43 @@ def inline_images(html: str, base: Path, files_root: Path) -> str:
     return _URL.sub(sub_url, _SRC.sub(sub_src, html))
 
 
+MAX_ATTACHED = 120_000                      # characters of a selected frame's HTML sent with a message
+
+
+def design_message(store: DesignStore, project: str, message: str, frame: str | None, device: str,
+                   variations: int) -> str:
+    """The message a design chat sends: the owner's words first (they become the chat's title), then
+    notes for Xyro: the project, the device, how many variations, the project notes, and the selected
+    frame's current HTML when the owner is changing a frame."""
+    data = store.get(project)
+    device = device if device in DEVICES else "desktop"
+    n = max(1, min(4, int(variations or 1)))
+    w, h = DEVICES[device]
+    notes = [f'[Design page: project "{data["name"]}".']
+    if frame:
+        f = store.frame(project, frame)
+        fw, fh = DEVICES[f["device"]]
+        src = store.frame_path(project, f["name"]).read_text(encoding="utf-8")
+        if len(src) > MAX_ATTACHED:
+            src = src[:MAX_ATTACHED] + "\n<!-- (cut: the frame is longer than this) -->"
+        if n == 1:
+            notes.append(f'Change the selected frame "{f["name"]}" (version {f["current"]}, {f["device"]} '
+                         f'{fw}x{fh}): call design_frame with name "{f["name"]}" and the whole new HTML.')
+        else:
+            notes.append(f'Make {n} variations of the selected frame "{f["name"]}" ({f["device"]} {fw}x{fh}) '
+                         f'with this change, as new frames named "{f["name"]} – A", "{f["name"]} – B" and so '
+                         f'on, each a clearly different take. Leave "{f["name"]}" itself as it is.')
+        notes.append(f"Its current HTML:\n```html\n{src}\n```")
+    else:
+        notes.append(f"Device for new frames: {device} ({w}x{h}).")
+        if n > 1:
+            notes.append(f"Make {n} variations: call design_frame {n} times, each a clearly different "
+                         "direction (layout, colour, type), named with a short name plus A, B, C….")
+    if data.get("notes", "").strip():
+        notes.append(f"Project notes (follow these): {data['notes'].strip()}")
+    return f"{(message or '').strip()}\n\n" + "\n".join(notes) + "]"
+
+
 # --- PNG export ----------------------------------------------------------------------------------
 def screenshot_html(html: str, width: int, height: int) -> bytes:
     """Render HTML in headless Edge at width x height and return the PNG."""

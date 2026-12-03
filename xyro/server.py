@@ -25,7 +25,7 @@ from .agent import Agent
 from .models import ModelError, ModelManager
 from .api import make_router
 from .apikeys import KeyStore
-from .design import DesignStore, make_router as make_design_router
+from .design import DesignStore, design_message, make_router as make_design_router
 from .runner import Runner, busy_conflict  # noqa: F401 (busy_conflict re-exported)
 from .mcp import HUB
 from .selfedit import rollback
@@ -472,6 +472,36 @@ async def get_file(request: Request, path: str, t: str = "", download: bool = Fa
 # --- Xyro Design (the /design page, its projects and design chats) ----------------------------------
 DESIGNS = DesignStore(CFG.workspace / "Designs")
 app.include_router(make_design_router(DESIGNS, check))     # /api/design/... (token on every route)
+
+
+@app.post("/api/design/chat")
+async def design_chat(request: Request):
+    """A normal chat run, in a design project: Xyro gets the design instructions and design_frame."""
+    check(request)
+    body = await request.json()
+    project = str(body.get("project", ""))
+    if not str(body.get("message") or "").strip():
+        raise HTTPException(400, "Say what to design.")
+    try:
+        data = DESIGNS.get(project)
+        text = design_message(DESIGNS, project, str(body.get("message") or ""), body.get("frame") or None,
+                              str(body.get("device") or "desktop"), int(body.get("variations") or 1))
+        sid = body.get("session_id") or data.get("chat") or uuid.uuid4().hex[:12]
+        s = RUNNER.session(sid)
+    except KeyError as e:
+        raise HTTPException(404, str(e.args[0]) if e.args else "not found")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    s["design_project"] = data["name"]
+    s.setdefault("source", "design")
+    if data.get("chat") != sid:
+        DESIGNS.set_chat(project, sid)
+    try:
+        q = RUNNER.start_chat(sid, text, body.get("model") or CFG.default_model, effort=body.get("effort", "medium"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return StreamingResponse(event_stream(sid, s["title"], q), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 def main() -> None:
