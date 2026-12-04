@@ -6,6 +6,8 @@ name: Xyro agent
 on:
   issue_comment:
     types: [created]
+  issues:
+    types: [opened]          # "@xyro <code> ..." in a new issue's description works too
 
 permissions:
   contents: write
@@ -19,7 +21,9 @@ concurrency:
 jobs:
   xyro:
     # Only the repository's owner, and only comments mentioning @xyro. The code is checked on the PC.
-    if: github.event.comment.author_association == 'OWNER' && contains(github.event.comment.body, '@xyro')
+    if: >-
+      (github.event_name == 'issue_comment' && github.event.comment.author_association == 'OWNER' && contains(github.event.comment.body, '@xyro')) ||
+      (github.event_name == 'issues' && github.event.issue.author_association == 'OWNER' && contains(github.event.issue.body, '@xyro'))
     runs-on: [self-hosted, xyro]
     timeout-minutes: 360
     steps:

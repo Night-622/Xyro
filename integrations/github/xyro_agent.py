@@ -40,6 +40,16 @@ def parse_request(body: str, code: str, commands: dict[str, str]) -> dict | None
     return {"task": text, "model": model}
 
 
+def request_from_event(event: dict, repo: str) -> tuple[str, str, str]:
+    """(text, author association, where to react) for a new comment, or for a new issue's description."""
+    comment, issue = event.get("comment"), event.get("issue") or {}
+    if comment:
+        return (comment.get("body") or "", comment.get("author_association", ""),
+                f"/repos/{repo}/issues/comments/{comment['id']}/reactions")
+    return (issue.get("body") or "", issue.get("author_association", ""),
+            f"/repos/{repo}/issues/{issue.get('number', 0)}/reactions")
+
+
 def allowed(author_association: str) -> bool:
     """Only the repository's owner can start Xyro on their PC."""
     return author_association == "OWNER"
@@ -127,9 +137,10 @@ def main() -> int:
     site = os.environ.get("XYRO_SITE", "http://127.0.0.1:8800").rstrip("/")
     key, code = os.environ.get("XYRO_API_KEY", ""), os.environ.get("XYRO_CODE", "")
     work = os.environ["GITHUB_WORKSPACE"]
-    comment, issue = event.get("comment") or {}, event.get("issue") or {}
+    issue = event.get("issue") or {}
     number = int(issue.get("number", 0))
-    if not allowed(comment.get("author_association", "")):
+    text, author, react = request_from_event(event, repo)
+    if not allowed(author):
         print("Not from the repository's owner: ignored.")
         return 0
     if not key:
@@ -141,14 +152,14 @@ def main() -> int:
         _gh("POST", f"/repos/{repo}/issues/{number}/comments", token,
             {"body": f"Xyro isn't reachable on the PC ({type(e).__name__}). Is it running?"})
         return 1
-    req = parse_request(comment.get("body", ""), code, {c: v[0] for c, v in commands.items()})
+    req = parse_request(text, code, {c: v[0] for c, v in commands.items()})
     if req is None:
         print("No @xyro request with the right code: ignored.")
         return 0
     model = req["model"] or "xyro"
     display = next((d for (mid, d) in commands.values() if mid == model), model)
 
-    _gh("POST", f"/repos/{repo}/issues/comments/{comment['id']}/reactions", token, {"content": "eyes"})
+    _gh("POST", react, token, {"content": "eyes"})
     status = _gh("POST", f"/repos/{repo}/issues/{number}/comments", token,
                  {"body": f"**{display}** is on it…"})
 
@@ -168,8 +179,10 @@ def main() -> int:
         base = pr["head"]["ref"]
         _git("fetch", "origin", base, cwd=work)
         _git("checkout", "-B", base, f"origin/{base}", cwd=work)
+    # asked in a comment: the issue's description is context; asked in the description: it's the request
+    context = (issue.get("body") or "").strip()[:6000] if event.get("comment") else ""
     message = (f"GitHub {'pull request' if is_pr else 'issue'} #{number} in {repo}: {issue.get('title', '')}\n\n"
-               f"{(issue.get('body') or '').strip()[:6000]}\n\n"
+               f"{context}\n\n"
                f"The owner asks: {req['task']}\n\n"
                "You're working in a fresh checkout of this repository (your current folder). Make the change "
                "here, keep it focused, run the tests if the project has them, then say briefly what you did. "

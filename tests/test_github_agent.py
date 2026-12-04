@@ -41,3 +41,12 @@ def test_the_reply_comment():
     assert "Xyro isn't running" in failed
     long = A.reply_comment("Elara", "x" * 100000, pr_url=None, error=None)
     assert len(long) < 65000                                                           # GitHub's comment limit
+
+
+def test_a_request_can_be_a_comment_or_a_new_issue():
+    comment = {"comment": {"id": 7, "body": "@xyro 1 go", "author_association": "OWNER"},
+               "issue": {"number": 3, "body": "old text"}}
+    assert A.request_from_event(comment, "o/r") == ("@xyro 1 go", "OWNER", "/repos/o/r/issues/comments/7/reactions")
+    opened = {"action": "opened", "issue": {"number": 4, "body": "@xyro 1 make it", "author_association": "OWNER"}}
+    assert A.request_from_event(opened, "o/r") == ("@xyro 1 make it", "OWNER", "/repos/o/r/issues/4/reactions")
+    assert A.request_from_event({"issue": {"number": 5, "body": None}}, "o/r")[0] == ""
