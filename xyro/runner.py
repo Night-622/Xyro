@@ -72,7 +72,8 @@ class Runner:
         self.approvals: dict[str, asyncio.Future] = {}
         self.questions: dict[str, asyncio.Future] = {}
         self.held: dict[str, str] = {}   # chat -> its own model, while its subagent runs on another
-        self.stop_events: dict[str, asyncio.Event] = {}   # per running chat: Stop sets it, every wait listens
+        self.stop_events: dict[str, asyncio.Event] = {}
+        self.watchers: list = []          # (chat id, event) callbacks for every chat (the phone bridge)   # per running chat: Stop sets it, every wait listens
         self.servable: set[str] = set()                # files outside Xyro Files the page may show
         self.pending: dict[str, dict] = {}             # approvals from API chats, waiting on the site
         self.owner: dict[str, str] = {}                # approval/question id -> chat id
@@ -120,6 +121,13 @@ class Runner:
                 self.held.setdefault(sid, self.active[sid])   # it needs this one back afterwards
             self.active[sid] = model_id   # so other chats see which model this one needs now
         return True
+
+    def _watch(self, sid: str, ev: dict) -> None:
+        for w in self.watchers:
+            try:
+                w(sid, ev)
+            except Exception:         # a broken watcher must never break a chat
+                pass
 
     def busy_event(self, other: str) -> dict:
         o = self.sessions.get(other, {})
@@ -173,6 +181,7 @@ class Runner:
 
         async def emit(ev: dict) -> None:
             await queue.put(ev)
+            self._watch(sid, ev)
 
         # --- approvals (protected) ---
         # Xyro's self-edits can't change this block (see selfedit.py).
@@ -238,11 +247,13 @@ class Runner:
 
         async def worker():
             reply = {"role": "assistant", "model": model_id, "items": []}
+            began = time.monotonic()
             try:
                 async for ev in self.agent.run(s, model_id, effort, ctx, command=command):
                     for f in ev.get("files", []) or []:
                         self.servable.add(str(Path(f).resolve()))
                     await queue.put(ev)
+                    self._watch(sid, ev)
                     record(reply, ev)
             except ModelError as e:
                 await queue.put({"type": "error", "text": str(e)})
@@ -260,6 +271,10 @@ class Runner:
                     await queue.put({"type": "checkpoint", "turn": turn, "files": changed})
                 s["ui"].append(reply)
                 self.save(s)
+                last = next((m for m in reversed(s["messages"]) if m.get("role") == "assistant"), {})
+                self._watch(sid, {"type": "run_end", "seconds": time.monotonic() - began,
+                                  "model": self.cfg.models[model_id].display, "title": s.get("title", ""),
+                                  "text": last.get("content") if isinstance(last.get("content"), str) else ""})
                 await queue.put(None)
 
         asyncio.create_task(worker())

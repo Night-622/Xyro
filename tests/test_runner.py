@@ -137,3 +137,30 @@ def test_trusted_allows_write_but_asks_for_delete(tmp_path):
 def test_revoked_key_is_refused_mid_run(tmp_path):
     text, pending, _ = run_api(tmp_path, ["write"], "trusted", lookup=lambda kid: None)
     assert text == "write=False;" and pending == []
+
+
+def test_watchers_see_every_chats_events_and_how_long_a_reply_took(tmp_path):
+    r = make_runner(tmp_path, FakeAgent([{"type": "text", "text": "Hel"}]))
+    seen = []
+    r.watchers.append(lambda sid, ev: seen.append((sid, ev["type"])))
+    r.watchers.append(lambda sid, ev: 1 / 0)               # a broken watcher never breaks a chat
+
+    async def go():
+        return await drain(r.start_chat("chat1", "hello", "m1"))
+
+    evs = asyncio.run(go())
+    assert ("chat1", "text") in seen and any(e["type"] == "text" for e in evs)
+    end = [ev for sid, ev in [(s, e) for s, e in seen] if ev == "run_end"]
+    assert end, seen
+
+
+def test_run_end_carries_the_model_title_time_and_reply(tmp_path):
+    r = make_runner(tmp_path, FakeAgent([{"type": "text", "text": "Hel"}]))
+    got = []
+    r.watchers.append(lambda sid, ev: got.append(ev) if ev["type"] == "run_end" else None)
+    async def go():
+        return await drain(r.start_chat("chat1", "make a shop", "m1"))
+
+    asyncio.run(go())
+    ev = got[0]
+    assert ev["model"] == "M1" and ev["title"] == "make a shop" and ev["text"] == "hi" and ev["seconds"] >= 0

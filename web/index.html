@@ -107,6 +107,21 @@
           and may sulk or refuse when it feels like it. Off: the plain Xyro models (Xyro Nano, Xyro, Xyro Pro, Xyro Max, Xyro Ultra).</span></span>
     </label>
     <p id="settings-status" class="dim"></p>
+    <div class="setting-block">
+      <strong>Phone (Telegram)</strong>
+      <p class="dim">Xyro messages your phone when it needs you or finishes something long, and you can chat
+        with it from there. Make a bot with @BotFather in Telegram, then paste its token here.</p>
+      <div id="tg-setup">
+        <input id="tg-token" type="password" placeholder="Bot token from @BotFather" autocomplete="off">
+        <button id="tg-save" class="primary">Save</button>
+      </div>
+      <p id="tg-pair" class="tg-pair" hidden></p>
+      <div id="tg-paired" hidden>
+        <label class="setting"><input type="checkbox" id="tg-enabled"> <span>Send messages to my phone</span></label>
+        <button id="tg-unpair" class="ghost">Unpair</button>
+      </div>
+      <p id="tg-status" class="dim"></p>
+    </div>
   </aside>
 
   <aside id="keys-panel" hidden>

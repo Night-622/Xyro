@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import config, personality
+from . import config, personality, telegram
 from .agent import Agent
 from .agents import list_agents
 from .models import ModelError, ModelManager
@@ -40,6 +40,9 @@ MODELS = ModelManager(CFG)
 AGENT = Agent(CFG, MODELS)
 WEB = config.ROOT / "web"
 RUNNER = Runner(CFG, MODELS, AGENT)
+TELEGRAM = telegram.TelegramBridge(CFG, RUNNER)   # Xyro on the owner's phone
+telegram.BRIDGE = TELEGRAM
+RUNNER.watchers.append(lambda sid, ev: TELEGRAM.watch(sid, ev))
 CHATS, CHECKPOINTS = RUNNER.chats, RUNNER.checkpoints
 SESSIONS, ACTIVE, APPROVALS, QUESTIONS, SERVABLE = (RUNNER.sessions, RUNNER.active, RUNNER.approvals,
                                                     RUNNER.questions, RUNNER.servable)
@@ -69,7 +72,9 @@ async def lifespan(app: FastAPI):
         await HUB.load(config.ROOT / "config" / "mcp.json", log=CFG.workspace / ".xyro" / "mcp.log")
     except Exception as e:
         print(f"MCP servers not loaded: {type(e).__name__}: {e}")
+    TELEGRAM.start()                 # the phone bridge (only once a bot token is set)
     yield
+    await TELEGRAM.stop()
     await HUB.stop()
     await MODELS.shutdown()
 
@@ -110,6 +115,30 @@ async def models():
                         "greeting": (personality.persona(CFG, m.id) or {}).get("first_words", ""),
                         "vision": bool(m.vision and m.vision.is_file()), "kind": m.kind}
                        for m in CFG.models.values()]}
+
+
+@app.get("/api/telegram")
+async def telegram_status(request: Request):
+    check(request)
+    return TELEGRAM.status()
+
+
+@app.post("/api/telegram")
+async def telegram_settings(request: Request):
+    """Settings → Phone: {"token": "..."} sets the bot (then pair with the code), {"enabled": bool},
+    {"unpair": true}. The token is never sent back."""
+    check(request)
+    body = await request.json()
+    try:
+        if body.get("token"):
+            TELEGRAM.set_token(str(body["token"]))
+        if "enabled" in body:
+            TELEGRAM.set_enabled(bool(body["enabled"]))
+        if body.get("unpair"):
+            TELEGRAM.unpair()
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return TELEGRAM.status()
 
 
 @app.get("/api/settings")

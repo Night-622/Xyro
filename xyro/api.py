@@ -148,6 +148,17 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
             fut.set_result({"answers": [str(a) for a in body.get("answers", [])], "other": str(body.get("other", ""))})
         return {"ok": True}
 
+    @router.post("/v1/xyro/notify")
+    async def native_notify(request: Request):
+        """Send the owner a message on their phone (Telegram, once paired in Settings)."""
+        key = key_of(request)
+        if not key:
+            return unauthorized()
+        from . import telegram
+        text = str((await request.json()).get("text", "")).strip()[:4000]
+        sent = bool(text) and telegram.BRIDGE is not None and await telegram.BRIDGE.notify(f"[{key.get('name', 'app')}] {text}")
+        return {"sent": sent}
+
     @router.post("/v1/xyro/stop/{sid}")
     async def native_stop(sid: str, request: Request):
         key = key_of(request)

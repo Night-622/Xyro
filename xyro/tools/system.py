@@ -382,7 +382,19 @@ async def feel(ctx: ToolContext, mood: str, why: str = "") -> ToolResult:
     return ToolResult(f"Feeling {entry['mood']}.")
 
 
+async def notify(ctx: ToolContext, message: str) -> ToolResult:
+    """Send the owner a message on their phone (Telegram), e.g. when a long job is done."""
+    from .. import telegram
+    bridge = telegram.BRIDGE
+    if bridge is None or not await bridge.notify(f"Xyro: {message}"):
+        return ToolResult("Phone messages aren't set up (Settings → Phone), so nothing was sent.", is_error=True)
+    return ToolResult("Sent to the owner's phone.")
+
+
 TOOLS = [
+    Tool("notify", "Send the owner a short message on their phone (Telegram). Use it when they ask to be told "
+         "when something is done, or when a long job finishes and they may be away.",
+         params(["message"], message=s("what to tell them, short")), notify, read_only=True),
     Tool("feel", "Say how you feel right now, when your mood changes (a word or short phrase, and why). "
          "It shows on the page next to your reply and you'll remember it in your next chat.",
          params(["mood"], mood=s("your mood, e.g. 'sulking', 'delighted', 'irritated by haste'"),

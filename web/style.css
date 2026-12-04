@@ -227,3 +227,7 @@ main { position: relative; }
 .setting input { margin-top: 4px; }
 .mood { margin: 6px 0; font-size: 13px; font-style: italic; color: var(--dim); }
 .greeting { font-style: italic; color: var(--dim); }
+
+.setting-block { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 8px; }
+.setting-block input[type=password] { width: 100%; margin: 6px 0; }
+.tg-pair { font-size: 15px; padding: 8px; border: 1px dashed var(--accent); border-radius: 8px; }

@@ -213,6 +213,14 @@ def main() -> int:
         error = f"{type(e).__name__}: {e}"[:500]
     _gh("PATCH", f"/repos/{repo}/issues/comments/{status['id']}", token,
         {"body": reply_comment(display, reply, pr_url, error)})
+    try:                                          # and a message on the owner's phone, if it's set up
+        import httpx
+        note = (f"{display} couldn't finish #{number}: {error}" if error else
+                f"{display} finished #{number} ({issue.get('title', '')}): {pr_url or 'no file changes'}")
+        httpx.post(f"{site}/v1/xyro/notify", json={"text": note}, timeout=15,
+                   headers={"Authorization": f"Bearer {key}"})
+    except Exception:
+        pass
     return 1 if error else 0
 
 

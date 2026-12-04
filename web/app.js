@@ -689,8 +689,34 @@ async function showSettings() {
   $("#keys-panel").hidden = true; $("#files-panel").hidden = true; $("#settings-panel").hidden = false;
   $("#settings-panel").dataset.loaded = "";
   try { const s = await (await api("/api/settings")).json(); $("#set-personality").checked = !!s.personality; } catch {}
+  await showPhone();
   $("#settings-panel").dataset.loaded = "1";
 }
+
+// ---------- Settings → Phone (Telegram) ----------
+let phoneTimer = null;
+function renderPhone(t) {
+  $("#tg-setup").hidden = !!t.paired;
+  $("#tg-pair").hidden = !(t.configured && !t.paired);
+  if (t.configured && !t.paired) $("#tg-pair").textContent = `Now open your bot in Telegram and send:  /start ${t.pair_code}`;
+  $("#tg-paired").hidden = !t.paired;
+  $("#tg-enabled").checked = !!t.enabled;
+  $("#tg-status").textContent = t.paired ? "Connected to your phone ✓" : t.configured ? "Waiting for you to send the code…" : "Not set up yet.";
+  clearTimeout(phoneTimer);
+  if (t.configured && !t.paired && !$("#settings-panel").hidden) phoneTimer = setTimeout(showPhone, 3000);   // notice the pairing
+}
+async function showPhone() {
+  try { renderPhone(await (await api("/api/telegram")).json()); } catch {}
+}
+async function phonePost(body) {
+  const r = await api("/api/telegram", { method: "POST", body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!r.ok) { $("#tg-status").textContent = d.detail || "Couldn't save that."; return; }
+  renderPhone(d);
+}
+$("#tg-save").onclick = async () => { const v = $("#tg-token").value.trim(); if (!v) return; await phonePost({ token: v }); $("#tg-token").value = ""; };
+$("#tg-enabled").onchange = (e) => phonePost({ enabled: e.target.checked });
+$("#tg-unpair").onclick = () => { if (confirm("Unpair your phone? Xyro stops messaging it.")) phonePost({ unpair: true }); };
 $("#open-settings").onclick = showSettings;
 $("#close-settings").onclick = () => { $("#settings-panel").hidden = true; };
 $("#set-personality").onchange = async (e) => {
