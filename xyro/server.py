@@ -308,8 +308,33 @@ async def chat(request: Request):
     check(request)
     body = await request.json()
     sid = body.get("session_id") or uuid.uuid4().hex[:12]
+    message = body.get("message") or ""
+    model_id = body.get("model") or CFG.default_model
+    urgent = body.get("urgent", False)
+    # Check for /urgent prefix
+    if message.startswith("/urgent "):
+        message = message[8:].strip()
+        urgent = True
+    elif message.strip() == "/urgent":
+        message = ""
+        urgent = True
+    # If a model is busy, queue the message
+    if RUNNER.active and not urgent:
+        async with RUNNER._queue_lock:
+            RUNNER._queue.append({
+                "sid": sid,
+                "message": message,
+                "model": model_id,
+                "effort": body.get("effort", "medium"),
+                "plan_mode": body.get("plan_mode"),
+                "attachments": body.get("attachments", []),
+                "command": body.get("command"),
+                "auto": bool(body.get("auto")),
+                "urgent": False,
+            })
+        return {"queued": True, "position": len(RUNNER._queue)}
     try:
-        q = RUNNER.start_chat(sid, body.get("message") or "", body.get("model") or CFG.default_model,
+        q = RUNNER.start_chat(sid, message, model_id,
                               effort=body.get("effort", "medium"), plan_mode=body.get("plan_mode"),
                               attachments=body.get("attachments", []), command=body.get("command"),
                               auto=bool(body.get("auto")))
