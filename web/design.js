@@ -8,6 +8,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const api = (path, opts = {}) => fetch(path, { ...opts, headers: { "x-xyro-token": window.XYRO_TOKEN, ...(opts.body ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } });
 const enc = encodeURIComponent;
 const DEVICE_NAMES = { desktop: "Desktop", tablet: "Tablet", phone: "Phone" };
+import { withPicker, cleanPick, describePick } from "./designpick.js";
 
 const state = {
   project: null, data: null, frames: new Map(), sel: null, busy: false, sid: null,
@@ -133,7 +134,7 @@ async function loadFrameHtml(f) {
   const j = await r.json();
   if (f.info.version !== want && j.version !== f.info.version) return;   // a newer load is on its way
   f.iframe.setAttribute("sandbox", "allow-scripts");
-  f.iframe.srcdoc = j.html;                              // the design, in its sandbox
+  f.iframe.srcdoc = withPicker(j.html);                  // the design, in its sandbox (+ the Point helper, never saved)
   f.loaded = true;
 }
 function flash(name) {
@@ -148,7 +149,30 @@ function select(name) {
   $("#variations").value = "1";
   showSelection();
 }
+// ---------- Point: click an element in the selected frame ----------
+function setPointing(on) {
+  state.pointing = !!on;
+  $("#f-point").classList.toggle("active", state.pointing);
+  for (const f of state.frames.values()) f.iframe.contentWindow?.postMessage({ xyroPoint: state.pointing && f.info.name === state.sel }, "*");
+}
+function setPointed(p) {
+  state.pointed = p;
+  $("#pointed").hidden = !p;
+  if (p) $("#pointed-name").textContent = describePick(p);
+}
+window.addEventListener("message", (e) => {
+  const f = state.frames.get(state.sel);
+  if (!state.pointing || !f || e.source !== f.iframe.contentWindow) return;    // only the selected frame, only when asked
+  const p = cleanPick(e.data);
+  if (!p) return;
+  setPointed(p);
+  setPointing(false);
+  $("#input").focus();
+});
+
 function deselect() {
+  setPointing(false);
+  setPointed(null);
   state.sel = null;
   for (const f of state.frames.values()) f.el.classList.remove("selected");
   $("#frame-bar").hidden = true; $("#target").hidden = true;
@@ -184,6 +208,8 @@ $("#f-delete").onclick = async () => {
   if (await frameAction("delete")) { deselect(); await refreshProject(); loadProjects(); }
 };
 $("#f-close").onclick = deselect;
+$("#f-point").onclick = () => setPointing(!state.pointing);
+$("#pointed-clear").onclick = () => setPointed(null);
 $("#target-clear").onclick = deselect;
 async function download(ext) {
   const name = state.sel; if (!name) return;
@@ -323,7 +349,9 @@ async function send() {
   const out = replyLine("", "xyro");
   setBusy(true); setProg("Starting…");
   const body = { project: state.project, message: text, model: $("#model").value, effort: $("#effort").value,
-    device: $("#device").value, variations: Number($("#variations").value), frame: state.sel || null };
+    device: $("#device").value, variations: Number($("#variations").value), frame: state.sel || null,
+    pointed: state.sel ? state.pointed : null };
+  setPointed(null);
   try {
     const res = await api("/api/design/chat", { method: "POST", body: JSON.stringify(body) });
     if (!res.ok) throw new Error(await errorText(res));

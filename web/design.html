@@ -45,6 +45,7 @@
     <div id="frame-bar" hidden>
       <span>Selected: <strong id="sel-name"></strong> <span id="sel-meta" class="dim"></span></span>
       <span class="d-actions">
+        <button id="f-point" title="Click something in this frame, then say what to change about it">🎯 Point</button>
         <button id="f-rename" title="Give this frame a new name">Rename</button>
         <button id="f-duplicate" title="Make a copy of this frame">Duplicate</button>
         <button id="f-undo" title="Go back to this frame's previous version">↶ Undo</button>
@@ -69,6 +70,7 @@
       <div id="reply" hidden></div>
       <div class="progress" id="progress"></div>
       <div id="target" hidden>Changing <strong id="target-name"></strong> <button id="target-clear" class="icon" title="Make new frames instead">✕</button></div>
+      <div id="pointed" hidden>🎯 Pointing at <strong id="pointed-name"></strong> <button id="pointed-clear" class="icon" title="Stop pointing at it">✕</button></div>
       <div class="composer-row">
         <textarea id="input" rows="2" placeholder="Describe a screen, page or graphic…  e.g. a landing page for my Roblox obby, neon style  (Enter to send)"></textarea>
         <div class="d-opts">

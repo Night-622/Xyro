@@ -91,3 +91,6 @@ body.design #input { max-height: 160px; }
   body.design #sidebar { display: none; }
   .d-opts { flex-direction: row; }
 }
+
+#f-point.active { border-color: var(--accent, #2dd4bf); color: var(--accent, #2dd4bf); }
+#pointed { font-size: 13px; padding: 4px 0; }

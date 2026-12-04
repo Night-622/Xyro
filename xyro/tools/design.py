@@ -5,8 +5,9 @@ Only offered in design chats (chats started from the Design page, which set sess
 from __future__ import annotations
 
 import asyncio
+import re
 
-from ..design import DEVICES, DesignStore
+from ..design import DEVICES, DesignStore, screenshot_html
 from .base import Tool, ToolContext, ToolResult, params, s
 
 
@@ -46,6 +47,33 @@ async def design_frame(ctx: ToolContext, name: str, html: str, device: str = "",
                       f"'{project}'. It is on the canvas now; the owner can see it.")
 
 
+async def design_look(ctx: ToolContext, name: str) -> ToolResult:
+    """Render a frame at its real size and show the picture to the model, to check it and improve it."""
+    project = ctx.session.get("design_project")
+    if not project:
+        return ToolResult("design_look only works in chats started from the Design page.", is_error=True)
+    store = DesignStore(ctx.workspace / "Designs")
+    try:
+        f = await asyncio.to_thread(store.frame, project, name)
+        html = await asyncio.to_thread(store.render, project, f["name"])
+    except (ValueError, KeyError) as e:
+        return ToolResult(f"No frame to look at: {e.args[0] if e.args else e}", is_error=True)
+    w, h = DEVICES[f["device"]]
+    try:
+        png = await asyncio.to_thread(screenshot_html, html, w, h)
+    except Exception as e:
+        return ToolResult(f"Couldn't render the frame: {e}", is_error=True)
+    looks = store.frame_path(project, f["name"]).parent / ".looks"
+    looks.mkdir(exist_ok=True)
+    out = looks / f"{re.sub(r'[^A-Za-z0-9_-]+', '-', f['name'])[:60]}-v{f['current']}.png"
+    out.write_bytes(png)
+    return ToolResult(f"Here is '{f['name']}' (version {f['current']}) as it looks at {w}x{h}, top of the page. "
+                      "Check it like a designer: alignment and spacing, text that's cut off or overlapping, "
+                      "contrast, empty or crowded areas, anything that looks broken or generic. If something's "
+                      "off, fix it with design_frame (same name). If it's good, say so briefly.",
+                      images=[str(out)])
+
+
 TOOLS = [
     Tool("design_frame", "Put a design on the Design page's canvas: one complete, self-contained HTML document "
          "(inline CSS, no outside files except images you made) shown live at its device size. A new name makes "
@@ -60,4 +88,7 @@ TOOLS = [
                 parts={"type": "integer", "description": "How many pieces the page is sent in (2-8). The frame "
                                                          "is saved when the last piece arrives."}),
          design_frame),
+    Tool("design_look", "See a frame the way the owner sees it: renders it at its device size and shows you "
+         "the picture. Use it after saving a frame, then fix what looks off (one or two rounds).",
+         params(["name"], name=s("the frame's name")), design_look, read_only=True),
 ]

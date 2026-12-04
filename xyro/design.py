@@ -344,8 +344,26 @@ def inline_images(html: str, base: Path, files_root: Path) -> str:
 MAX_ATTACHED = 120_000                      # characters of a selected frame's HTML sent with a message
 
 
+def _tokens_of(html: str) -> str:
+    """The :root { ... } block of a frame: its colours, fonts and spacing (the project's design tokens)."""
+    m = re.search(r":root\s*\{[^{}]{1,4000}\}", html)
+    return m.group(0) if m else ""
+
+
+def _pointed(p: dict) -> str:
+    """What the owner pointed at on the canvas, from the frame's own (untrusted) report: text only, capped."""
+    def clean(v, n):
+        return " ".join(str(v or "").split())[:n]
+
+    def num(v):
+        return int(v) if isinstance(v, (int, float)) and abs(v) < 100000 else 0
+    return (f'The owner pointed at this element: <{clean(p.get("tag"), 20)}> "{clean(p.get("text"), 200)}" '
+            f'(CSS path: {clean(p.get("path"), 300)}), at x {num(p.get("x"))}, y {num(p.get("y"))}, size '
+            f'{num(p.get("w"))}x{num(p.get("h"))} px. Apply the instruction to that element.')
+
+
 def design_message(store: DesignStore, project: str, message: str, frame: str | None, device: str,
-                   variations: int) -> str:
+                   variations: int, pointed: dict | None = None) -> str:
     """The message a design chat sends: the owner's words first (they become the chat's title), then
     notes for Xyro: the project, the device, how many variations, the project notes, and the selected
     frame's current HTML when the owner is changing a frame."""
@@ -368,11 +386,19 @@ def design_message(store: DesignStore, project: str, message: str, frame: str | 
                          f'with this change, as new frames named "{f["name"]} – A", "{f["name"]} – B" and so '
                          f'on, each a clearly different take. Leave "{f["name"]}" itself as it is.')
         notes.append(f"Its current HTML:\n```html\n{src}\n```")
+        if isinstance(pointed, dict):
+            notes.append(_pointed(pointed))
     else:
         notes.append(f"Device for new frames: {device} ({w}x{h}).")
         if n > 1:
             notes.append(f"Make {n} variations: call design_frame {n} times, each a clearly different "
                          "direction (layout, colour, type), named with a short name plus A, B, C….")
+        if data.get("frames"):           # one design system per project: reuse the tokens already chosen
+            newest = data["frames"][-1]
+            tokens = _tokens_of(store.frame_path(project, newest["name"]).read_text(encoding="utf-8"))
+            if tokens:
+                notes.append("Reuse this project's design tokens exactly (put the same :root block in the new "
+                             f"frame, so every screen matches):\n```css\n{tokens}\n```")
     if data.get("notes", "").strip():
         notes.append(f"Project notes (follow these): {data['notes'].strip()}")
     return f"{(message or '').strip()}\n\n" + "\n".join(notes) + "]"

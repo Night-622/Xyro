@@ -2,7 +2,7 @@ from .base import Tool, ToolContext, ToolResult
 from . import design, files, media, system
 
 ALL_TOOLS: dict[str, Tool] = {t.name: t for t in files.TOOLS + system.TOOLS + media.TOOLS + design.TOOLS}
-DESIGN_ONLY = {"design_frame"}     # only in chats started from the Design page
+DESIGN_ONLY = {"design_frame", "design_look"}     # only in chats started from the Design page
 
 
 # Helpers work alone on one task: they can't start helpers, ask the user, plan, or change Xyro itself.

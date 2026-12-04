@@ -257,3 +257,48 @@ def test_a_big_frame_can_come_in_parts(tmp_path):
     assert "part one part two" in html
     bad = asyncio.run(D.design_frame(ctx, "X", "a", part=3, parts=2))
     assert bad.is_error
+
+
+# --- working like Claude Design: pointing, a shared design system, looking at its own work -------
+TOKENS = ("<!DOCTYPE html><html><head><style>:root { --bg: #0d1117; --accent: #2dd4bf; --font: 'Segoe UI'; }"
+          "body { background: var(--bg); }</style></head><body>x</body></html>")
+
+
+def test_pointing_at_an_element_goes_with_the_instruction(tmp_path):
+    store = DesignStore(tmp_path / "Designs")
+    store.create("Site")
+    store.save_frame("Site", "Home", PAGE.format("hi"))
+    pick = {"tag": "a", "text": "Sign up now", "path": "body > main > a.cta", "x": 120, "y": 40, "w": 160, "h": 44}
+    text = design_message(store, "Site", "make this bigger", "Home", "desktop", 1, pointed=pick)
+    assert "pointed at" in text and "Sign up now" in text and "a.cta" in text and "160x44" in text
+    long = {"tag": "div", "text": "y" * 5000, "path": "z" * 5000, "x": 0, "y": 0, "w": 1, "h": 1}
+    assert len(design_message(store, "Site", "x", "Home", "desktop", 1, pointed=long)) < 9000   # capped
+
+
+def test_new_frames_reuse_the_projects_design_tokens(tmp_path):
+    store = DesignStore(tmp_path / "Designs")
+    store.create("Site")
+    store.save_frame("Site", "Home", TOKENS)
+    text = design_message(store, "Site", "now the pricing page", None, "desktop", 1)
+    assert "--accent: #2dd4bf" in text and "reuse" in text.lower()
+
+
+def test_design_look_shows_the_model_its_frame(tmp_path, monkeypatch):
+    from xyro.tools import design as D
+    ctx, _ = make_ctx(tmp_path, {"design_project": "Site"})
+    store = DesignStore(ctx.workspace / "Designs")
+    store.create("Site")
+    store.save_frame("Site", "Home", PAGE.format("hello"))
+    monkeypatch.setattr(D, "screenshot_html", lambda html, w, h: b"\x89PNG fake")
+    r = run(D.design_look(ctx, "Home"))
+    assert not r.is_error and r.images and r.images[0].endswith(".png")
+    assert "1440" in r.text and "check" in r.text.lower()
+    assert run(D.design_look(ctx, "Nope")).is_error
+    outside, _ = make_ctx(tmp_path, {})
+    assert run(D.design_look(outside, "Home")).is_error
+
+
+def test_design_look_is_offered_with_design_frame():
+    names = {t.name for t in tools_for(True, False, design_chat=True)}
+    assert {"design_frame", "design_look"} <= names
+    assert "design_look" not in {t.name for t in tools_for(True, False, design_chat=False)}

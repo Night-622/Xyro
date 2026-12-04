@@ -548,7 +548,8 @@ async def design_chat(request: Request):
     try:
         data = DESIGNS.get(project)
         text = design_message(DESIGNS, project, str(body.get("message") or ""), body.get("frame") or None,
-                              str(body.get("device") or "desktop"), int(body.get("variations") or 1))
+                              str(body.get("device") or "desktop"), int(body.get("variations") or 1),
+                              pointed=body.get("pointed") if isinstance(body.get("pointed"), dict) else None)
         sid = body.get("session_id") or data.get("chat") or uuid.uuid4().hex[:12]
         s = RUNNER.session(sid)
     except KeyError as e:
