@@ -62,6 +62,8 @@ your scripts, VS Code extensions (Continue, Cline) and Roblox Studio plugins get
 Each key has its own approval policy (refuse, ask me, or trusted), and deletes or changes to Xyro itself
 always wait for you. Examples in Python, curl and Luau: [docs/api.md](docs/api.md).
 
+**GitHub comments:** Xyro can now work directly from GitHub issue and PR comments — just tag `@xyro` and it will read, respond, and propose changes.
+
 ## MCP servers (same format as Claude)
 Add servers to `config/mcp.json` exactly as you would for Claude Code or Claude Desktop, then restart Xyro:
 
