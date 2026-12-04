@@ -155,9 +155,12 @@ class Recall:
                 n += 1
         return n
 
-    def empty(self) -> bool:
-        with self._lock:
-            return self.db.execute("SELECT COUNT(*) FROM pieces").fetchone()[0] == 0
+    def imported(self) -> bool:
+        """Have the chats from before Recall existed been put in (once)?"""
+        return (self.root / "imported").exists()
+
+    def mark_imported(self) -> None:
+        (self.root / "imported").write_text("existing chats are in the archive\n", encoding="utf-8")
 
     def forget(self, chat: str) -> None:
         with self._lock:

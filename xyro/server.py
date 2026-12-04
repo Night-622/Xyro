@@ -41,8 +41,9 @@ AGENT = Agent(CFG, MODELS)
 WEB = config.ROOT / "web"
 RUNNER = Runner(CFG, MODELS, AGENT)
 TELEGRAM = telegram.TelegramBridge(CFG, RUNNER)   # Xyro on the owner's phone
-ARCHIVE = recall.Recall(CFG.recall_dir if CFG.recall_dir and Path(CFG.recall_dir).anchor
-                        and Path(Path(CFG.recall_dir).anchor).exists() else CFG.workspace / ".xyro" / "recall")
+_recall_dir = Path(os.environ["XYRO_RECALL_DIR"]) if os.environ.get("XYRO_RECALL_DIR") else CFG.recall_dir
+ARCHIVE = recall.Recall(_recall_dir if _recall_dir and _recall_dir.anchor and Path(_recall_dir.anchor).exists()
+                        else CFG.workspace / ".xyro" / "recall")
 recall.ARCHIVE = RUNNER.recall = ARCHIVE      # Xyro's "HDD": every chat, searchable; idle chats packed
 telegram.BRIDGE = TELEGRAM
 RUNNER.watchers.append(lambda sid, ev: TELEGRAM.watch(sid, ev))
@@ -70,7 +71,7 @@ def _kill_stray_backends() -> None:
 async def _archive_upkeep() -> None:
     """Recall upkeep: the first time, put existing chats in the archive; then pack idle chats (5 min)."""
     try:
-        if await asyncio.to_thread(ARCHIVE.empty):
+        if not ARCHIVE.imported():
             for f in sorted(RUNNER.chats.glob("*.json")):
                 try:
                     s = json.loads(f.read_text(encoding="utf-8"))
@@ -79,6 +80,7 @@ async def _archive_upkeep() -> None:
                     RUNNER.save(s)                             # remembers how far it was archived
                 except Exception:
                     continue
+            ARCHIVE.mark_imported()
         while True:
             await asyncio.to_thread(ARCHIVE.compress_idle, 300, set(RUNNER.active))
             await asyncio.sleep(60)

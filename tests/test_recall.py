@@ -122,3 +122,16 @@ def test_the_recall_tool_searches_the_archive(tmp_path, monkeypatch):
     assert "7.2 studs" in out.text and "Jump" in out.text
     monkeypatch.setattr(R, "ARCHIVE", None)
     assert asyncio.run(system.recall(ctx, "x")).is_error
+
+
+def test_the_tests_use_a_throwaway_archive():
+    import xyro.server as srv
+    assert "xyro-recall-tests-" in str(srv.ARCHIVE.root)
+
+
+def test_the_first_import_runs_once_even_if_something_got_in_first(tmp_path):
+    r = Recall(tmp_path)
+    r.add("live", "t", "user", "a chat that started before the import")
+    assert not r.imported()
+    r.mark_imported()
+    assert r.imported() and Recall(tmp_path).imported()
