@@ -1,4 +1,4 @@
-import { marked } from "/static/vendor/marked.esm.js";
+﻿import { marked } from "/static/vendor/marked.esm.js";
 import DOMPurify from "/static/vendor/purify.es.mjs";
 import { parseSlash, SLASH_HELP } from "/static/slash.js";
 import { groupChats, fuzzyScore, matchShortcut, SHORTCUTS } from "/static/nav.js";
@@ -44,6 +44,17 @@ function updateHint() {
   $("#hint").textContent = [slow, m.media ? "Can make images, video and 3D." : "", m.vision ? "Can see images." : ""].filter(Boolean).join("  ");
 }
 
+
+function updateQueueIndicator() {
+  const qi = $("#queue-indicator");
+  const qc = $("#queue-count");
+  if (state.queueCount > 0) {
+    qi.classList.add("visible");
+    qc.textContent = state.queueCount;
+  } else {
+    qi.classList.remove("visible");
+  }
+}
 // ---------- chats ----------
 async function loadChats() {
   try { state.chats = await (await api("/api/sessions")).json(); } catch { return; }
