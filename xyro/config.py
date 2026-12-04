@@ -38,6 +38,7 @@ class ModelSpec:
     mtp: bool = False            # the model file has multi-token-prediction layers: use them to write faster
     mtp_file: Path | None = None  # or a separate MTP head file (loaded as the draft model with -md)
     kv_type: str = ""            # KV cache ("memory notes") type, e.g. "q8_0": half of f16, for a bigger context
+    max_ctx: int = 0             # memory it grows to when a chat needs it (reloads the model); 0 = never grows
 
     def main_file(self) -> Path | None:
         """The GGUF to load: the file itself, or the first shard of a split model."""
@@ -114,6 +115,7 @@ def load(path: Path | None = None) -> Config:
             mtp=bool(m.get("mtp", False)),
             mtp_file=Path(m["mtp_file"]) if m.get("mtp_file") else None,
             kv_type=str(m.get("kv_type", "")),
+            max_ctx=int(m.get("max_ctx", 0)),
         )
     cfg.workspace.mkdir(parents=True, exist_ok=True)
     return cfg

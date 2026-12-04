@@ -259,6 +259,7 @@ class Runner:
                           model_id=model_id, ask=ask if questions else None,
                           checkpoint=lambda p: self.checkpoints.save(sid, turn, p),
                           claim_model=lambda m: self.claim_model(sid, m, force=m == model_id),
+                          can_reload=lambda: not any(o != sid for o in self.active),
                           stop_event=stop_event)
 
         async def worker():

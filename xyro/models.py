@@ -61,6 +61,7 @@ class ModelManager:
         self.cache_dir = cfg.workspace / ".xyro" / "prompt-cache"
         self._restored = False       # this server process already restored saved instructions
         self._save_disabled = False  # llama-server refused to save a slot for this model
+        self.grown: set[str] = set()  # models loaded with their bigger memory (max_ctx) right now
 
     @property
     def base_url(self) -> str:
@@ -86,7 +87,7 @@ class ModelManager:
             str(XYRO_SERVER if use_xyro else LLAMA_BIN / "llama-server.exe"),
             "-m", str(model_file),
             "--host", "127.0.0.1", "--port", str(self.cfg.backend_port),
-            "-c", str(effective_ctx(spec)),
+            "-c", str(self.ctx_size(spec.id, spec)),
             "-fa", "on",
             "--jinja",
             "-t", str(spec.threads),    # default 8 = the P-cores; E-cores can slow generation down
@@ -116,6 +117,25 @@ class ModelManager:
         if use_xyro:
             a += spec.engine_args
         return a
+
+    def ctx_size(self, model_id: str, spec: ModelSpec | None = None) -> int:
+        """The memory the model has now: its grown size after grow(), else its normal size."""
+        spec = spec or self.cfg.models[model_id]
+        return spec.max_ctx if model_id in self.grown and spec.max_ctx > spec.ctx else effective_ctx(spec)
+
+    def can_grow(self, spec: ModelSpec) -> bool:
+        return spec.max_ctx > effective_ctx(spec) and spec.id not in self.grown
+
+    async def grow(self, model_id: str) -> bool:
+        """Reload the loaded model with its bigger memory (a chat outgrew the normal size)."""
+        spec = self.cfg.models[model_id]
+        async with self._lock:
+            if not self.can_grow(spec) or self.current != model_id:
+                return False
+            self.grown.add(model_id)
+            await self._stop(keep_size=True)
+            await self._start(spec)
+            return True
 
     async def ensure(self, model_id: str) -> None:
         """Make sure `model_id` is loaded and answering. Switches models if needed."""
@@ -240,7 +260,9 @@ class ModelManager:
                 pass
             await asyncio.sleep(0.5)  # not listening yet, or the stream closed
 
-    async def _stop(self) -> None:
+    async def _stop(self, keep_size: bool = False) -> None:
+        if not keep_size and self.current:
+            self.grown.discard(self.current)          # next time it loads at its normal size
         if self._alive():
             self.proc.terminate()
             for _ in range(50):

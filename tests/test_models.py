@@ -171,3 +171,27 @@ kv_type = "q8_0"
 """, encoding="utf-8")
     m = config.load(toml).models["p"]
     assert m.kv_type == "q8_0" and m.ctx == 65536
+
+
+# --- memory that grows when a chat needs it -------------------------------------------------------
+def test_a_model_grows_to_its_bigger_memory_and_back(tmp_path):
+    import asyncio
+    s = spec(tmp_path, "dense")
+    s.ctx, s.max_ctx = 65536, 131072
+    m = ModelManager(Config(workspace=tmp_path / "ws"))
+    assert m.ctx_size(s.id, s) == 65536 and m.can_grow(s)
+    a = m.args_for(s)
+    assert a[a.index("-c") + 1] == "65536"
+    m.grown.add(s.id)
+    assert m.ctx_size(s.id, s) == 131072 and not m.can_grow(s)
+    a = m.args_for(s)
+    assert a[a.index("-c") + 1] == "131072"
+    s2 = spec(tmp_path, "dense")
+    s2.max_ctx = 0
+    assert not m.can_grow(s2)
+
+    async def switch():                      # loading another model resets it to its normal size
+        m.current = s.id
+        await m._stop()
+    asyncio.run(switch())
+    assert s.id not in m.grown

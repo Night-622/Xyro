@@ -113,6 +113,18 @@ class Agent:
             tools = [t for t in tools if t.name in allowed]
         return tools
 
+    async def _grow(self, model_id: str, spec, ctx: ToolContext) -> bool:
+        """Reload the model with its bigger memory, if it has one and no other chat is running."""
+        can_grow, grow = getattr(self.models, "can_grow", None), getattr(self.models, "grow", None)
+        if not can_grow or not grow or not can_grow(spec):
+            return False
+        if ctx.can_reload is not None and not ctx.can_reload():
+            return False                             # another chat is using the model: summarise instead
+        try:
+            return bool(await grow(model_id))
+        except Exception:
+            return False
+
     async def _ensure(self, model_id: str, stop: asyncio.Event | None) -> AsyncIterator[dict]:
         """Load `model_id` if another one is in memory (a subagent may have switched), showing progress.
         Pressing Stop ends the wait at once (the caller checks ctx.stopped afterwards)."""
@@ -146,7 +158,8 @@ class Agent:
             self.cfg, Path(session["project"]) if session.get("project") else None))
         if not helper:
             personality.start_chat_mood(self.cfg, model_id, session)
-        limit = effective_ctx(spec)
+        sizes = getattr(self.models, "ctx_size", None)
+        limit = sizes(model_id, spec) if sizes else effective_ctx(spec)
         if command == "compact":
             yield {"type": "status", "text": "Shrinking the chat…"}
             done = await compact(self.models.base_url, session, limit)
@@ -165,6 +178,9 @@ class Agent:
                     yield ev
                 if ctx.stopped:
                     return
+            if estimate_tokens(session) > 0.75 * limit and await self._grow(model_id, spec, ctx):
+                limit = self.models.ctx_size(model_id, spec)   # more memory instead of a summary
+                yield {"type": "status", "text": f"Gave {spec.display} more memory ({limit // 1024}k)."}
             if estimate_tokens(session) > 0.75 * limit:    # the next request might not fit
                 yield {"type": "status", "text": "Shrinking the chat to fit…"}
                 # the chat only changes once the summary is done, so stopping half-way is safe
@@ -177,7 +193,8 @@ class Agent:
                                       design_chat=bool(session.get("design_project")),
                                       personality=personality.enabled(self.cfg))
             schemas = [t.schema() for t in tools]
-            key = cache_key(model_id, system_prompt(self.cfg, model_id, session), schemas)
+            # saved instructions depend on the memory size too (a grown model can't restore a small one's)
+            key = cache_key(f"{model_id}-{limit}", system_prompt(self.cfg, model_id, session), schemas)
             if await self.models.restore_prompt(key):
                 yield {"type": "status", "text": "Loaded saved instructions"}
             messages = build_messages(self.cfg, model_id, session)
@@ -196,6 +213,10 @@ class Agent:
                             # Still too long for this model (e.g. after switching to one with less memory):
                             # cut big tool results, shrink the chat, and ask again once.
                             shrunk_for_overflow = True
+                            if await self._grow(model_id, spec, ctx):     # more memory first, if it can
+                                limit = self.models.ctx_size(model_id, spec)
+                                yield {"type": "status", "text": f"Gave {spec.display} more memory ({limit // 1024}k)."}
+                                continue
                             yield {"type": "status", "text": "Too long for this model: shrinking the chat…"}
                             for m in session["messages"]:
                                 if m.get("role") == "tool" and isinstance(m.get("content"), str):

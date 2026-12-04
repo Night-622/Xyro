@@ -157,3 +157,59 @@ def test_old_chats_with_a_broken_tool_call_are_repaired_when_sent(tmp_path):
     args = msgs[2]["tool_calls"][0]["function"]["arguments"]
     assert json.loads(args) == {}
     assert session["messages"][1]["tool_calls"][0]["function"]["arguments"] == '{"html": "<html'   # chat file untouched
+
+
+def run_with(tmp_path, monkeypatch, models, can_reload=True):
+    from xyro.config import Config, ModelSpec
+    from xyro.tools.base import ToolContext
+    cfg = Config(workspace=tmp_path / "ws")
+    cfg.workspace.mkdir(parents=True, exist_ok=True)
+    cfg.models["m"] = ModelSpec(id="m", display="M", command="/m", file=tmp_path / "x", kind="dense", role="",
+                                ctx=16384, max_ctx=65536)
+    ok = ["data: " + json.dumps({"choices": [{"delta": {"content": "done"}}]}), "data: [DONE]"]
+    monkeypatch.setattr(A.httpx, "AsyncClient", fake_client([{"lines": ok}], []))
+    shrunk = []
+
+    async def fake_compact(base_url, session, limit, force=False):
+        shrunk.append(limit)
+        return "summary"
+    monkeypatch.setattr(A, "compact", fake_compact)
+
+    async def approve(*a): return True
+    async def emit(ev): pass
+    session = {"id": "s", "messages": [{"role": "user", "content": "x" * 40000}]}     # ~13k tokens: over 75% of 16k
+    ctx = ToolContext(cfg=cfg, session=session, approve=approve, emit=emit,
+                      can_reload=(lambda: can_reload))
+
+    async def go():
+        return [ev async for ev in A.Agent(cfg, models).run(session, "m", "low", ctx)]
+    return asyncio.run(go()), shrunk
+
+
+class GrowingModels(FakeModels):
+    def __init__(self):
+        self.grown, self.grew = set(), []
+
+    def ctx_size(self, model_id, spec):
+        return spec.max_ctx if model_id in self.grown else spec.ctx
+
+    def can_grow(self, spec):
+        return bool(spec.max_ctx) and spec.id not in self.grown and spec.max_ctx > spec.ctx
+
+    async def grow(self, model_id):
+        self.grown.add(model_id)
+        self.grew.append(model_id)
+        return True
+
+
+def test_a_full_chat_gets_more_memory_instead_of_a_summary(tmp_path, monkeypatch):
+    models = GrowingModels()
+    evs, shrunk = run_with(tmp_path, monkeypatch, models)
+    assert models.grew == ["m"] and shrunk == []
+    assert any("more memory" in str(e.get("text", "")) for e in evs if e["type"] == "status")
+
+
+def test_no_growing_while_another_chat_runs(tmp_path, monkeypatch):
+    models = GrowingModels()
+    evs, shrunk = run_with(tmp_path, monkeypatch, models, can_reload=False)
+    assert models.grew == [] and shrunk == [16384]                         # summarised as before

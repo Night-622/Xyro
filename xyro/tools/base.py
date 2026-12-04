@@ -42,6 +42,7 @@ class ToolContext:
     # (model id) -> may this chat switch to that model now? (No while another chat is running.) None = yes.
     claim_model: Callable[[str], bool] | None = None
     stop_event: asyncio.Event | None = None          # set when the user presses Stop
+    can_reload: Callable[[], bool] | None = None     # may the model be reloaded now (no other chat running)?
 
     @property
     def stopped(self) -> bool:
