@@ -244,10 +244,20 @@ class Agent:
             msg: dict = {"role": "assistant", "content": text}
             if thinking:
                 msg["reasoning_content"] = thinking
+            cut_off: dict[str, int] = {}         # call id -> characters written before the reply ran out
             if calls:
-                msg["tool_calls"] = [{"id": c["id"] or f"call_{step}_{k}", "type": "function",
-                                      "function": {"name": c["name"], "arguments": c["args"] or "{}"}}
-                                     for k, c in sorted(calls.items())]
+                msg["tool_calls"] = []
+                for k, c in sorted(calls.items()):
+                    cid, args_text = c["id"] or f"call_{step}_{k}", c["args"] or "{}"
+                    try:
+                        json.loads(args_text)
+                    except json.JSONDecodeError:
+                        # Cut off mid-way: never keep broken JSON in the chat (the model server would
+                        # refuse every later request); the tool result below tells the model.
+                        cut_off[cid] = len(args_text)
+                        args_text = "{}"
+                    msg["tool_calls"].append({"id": cid, "type": "function",
+                                              "function": {"name": c["name"], "arguments": args_text}})
             session["messages"].append(msg)
             session["ctx_msgs"] = len(session["messages"])   # ctx_used covers everything up to here
             if not stopped:
@@ -262,12 +272,19 @@ class Agent:
             pending_images: list[str] = []
             for call in msg["tool_calls"]:
                 name = call["function"]["name"]
-                try:
-                    args = json.loads(call["function"]["arguments"] or "{}")
-                except json.JSONDecodeError as e:
-                    args, result = {}, ToolResult(f"Arguments were not valid JSON: {e}", is_error=True)
+                if call["id"] in cut_off:
+                    args, result = {}, ToolResult(
+                        f"Your {name} call was cut off before it finished (your reply ran out of room after "
+                        f"{cut_off[call['id']]:,} characters), so nothing was done. Send big content in parts: "
+                        "design_frame with part and parts (e.g. part 1 of 3), or several smaller files, and keep "
+                        "each part under about 8,000 characters.", is_error=True)
                 else:
-                    result = None
+                    try:
+                        args = json.loads(call["function"]["arguments"] or "{}")
+                    except json.JSONDecodeError as e:
+                        args, result = {}, ToolResult(f"Arguments were not valid JSON: {e}", is_error=True)
+                    else:
+                        result = None
                 yield {"type": "tool_start", "id": call["id"], "name": name, "args": args}
                 if result is None and (session.get("stop") or ctx.stopped):
                     result = ToolResult("Stopped by the user; this tool did not run.", is_error=True)

@@ -108,3 +108,52 @@ def test_too_long_for_the_model_shrinks_the_chat_and_tries_again(tmp_path, monke
     assert shrunk and len(seen) == 2                                  # shrank, then asked again
     assert not any(e["type"] == "error" for e in evs)
     assert "Fits now." in "".join(e.get("text", "") for e in evs if e["type"] == "text")
+
+
+# --- a tool call cut off mid-way (the reply ran out of room) -------------------------------------
+def test_a_cut_off_tool_call_is_never_kept_and_the_model_is_told(tmp_path, monkeypatch):
+    from xyro.config import Config, ModelSpec
+    from xyro.tools.base import ToolContext
+    cfg = Config(workspace=tmp_path / "ws")
+    cfg.workspace.mkdir(parents=True)
+    cfg.models["m"] = ModelSpec(id="m", display="M", command="/m", file=tmp_path / "x", kind="dense", role="", ctx=16384)
+    cut = '{"name": "Hero", "html": "<!DOCTYPE html><html><head><style>:root { --bg: #0d1117'
+    call = "data: " + json.dumps({"choices": [{"delta": {"tool_calls": [
+        {"index": 0, "id": "c1", "function": {"name": "write_file", "arguments": cut}}]}}]})
+    end = "data: " + json.dumps({"choices": [{"delta": {}, "finish_reason": "length"}]})
+    ok = ["data: " + json.dumps({"choices": [{"delta": {"content": "I'll send it in parts."}}]}), "data: [DONE]"]
+    replies, seen = [{"lines": [call, end, "data: [DONE]"]}, {"lines": ok}], []
+    monkeypatch.setattr(A.httpx, "AsyncClient", fake_client(replies, seen))
+
+    async def approve(*a): return True
+    async def emit(ev): pass
+    session = {"id": "s", "messages": [{"role": "user", "content": "design my site"}]}
+    ctx = ToolContext(cfg=cfg, session=session, approve=approve, emit=emit)
+
+    async def go():
+        return [ev async for ev in A.Agent(cfg, FakeModels()).run(session, "m", "low", ctx)]
+
+    asyncio.run(go())
+    stored = [tc for m in session["messages"] for tc in m.get("tool_calls") or []]
+    for tc in stored:
+        json.loads(tc["function"]["arguments"])                        # always valid JSON in the history
+    told = next(m["content"] for m in session["messages"] if m.get("role") == "tool")
+    assert "cut off" in told and "parts" in told
+    # the second request must not carry the broken text
+    assert cut not in json.dumps(seen[1]["messages"])
+
+
+def test_old_chats_with_a_broken_tool_call_are_repaired_when_sent(tmp_path):
+    from xyro.config import Config, ModelSpec
+    from xyro.prompt import build_messages
+    cfg = Config(workspace=tmp_path / "ws")
+    cfg.models["m"] = ModelSpec(id="m", display="M", command="/m", file=tmp_path / "x", kind="dense", role="", ctx=16384)
+    session = {"messages": [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "design_frame", "arguments": '{"html": "<html'}}]},
+        {"role": "tool", "tool_call_id": "c1", "content": "Arguments were not valid JSON"}]}
+    msgs = build_messages(cfg, "m", session)
+    args = msgs[2]["tool_calls"][0]["function"]["arguments"]
+    assert json.loads(args) == {}
+    assert session["messages"][1]["tool_calls"][0]["function"]["arguments"] == '{"html": "<html'   # chat file untouched

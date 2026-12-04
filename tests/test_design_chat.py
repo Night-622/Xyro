@@ -234,3 +234,26 @@ def test_design_chat_on_a_busy_chat_leaves_it_alone(site):
     assert '"type": "busy"' in r.text
     sid = srv.DESIGNS.get("Obby").get("chat")
     assert not sid or "design_project" not in srv.RUNNER.sessions.get(sid, {})
+
+
+def test_a_big_frame_can_come_in_parts(tmp_path):
+    import asyncio
+    from xyro.tools import design as D
+    from xyro.config import Config
+    from xyro.tools.base import ToolContext
+
+    async def approve(*a): return True
+    events = []
+    async def emit(ev): events.append(ev)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    ctx = ToolContext(cfg=Config(workspace=ws), session={"design_project": "Site"}, approve=approve, emit=emit)
+    r1 = asyncio.run(D.design_frame(ctx, "Home", "<!DOCTYPE html><html><body>part one ", part=1, parts=2))
+    assert not r1.is_error and "part 1 of 2" in r1.text and not events
+    r2 = asyncio.run(D.design_frame(ctx, "Home", "part two</body></html>", part=2, parts=2))
+    assert not r2.is_error and events and events[-1]["type"] == "design_frame"
+    saved = (ws / "Designs" / "Site").rglob("Home*.html")
+    html = next(iter(saved)).read_text(encoding="utf-8")
+    assert "part one part two" in html
+    bad = asyncio.run(D.design_frame(ctx, "X", "a", part=3, parts=2))
+    assert bad.is_error

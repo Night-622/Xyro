@@ -8,6 +8,7 @@ The instructions are split in two so the long part can be read once and saved to
 from __future__ import annotations
 
 import copy
+import json
 import platform
 from datetime import datetime
 from pathlib import Path
@@ -108,13 +109,29 @@ def system_prompt(cfg: Config, model_id: str, session: dict) -> str:
             f"main chat sees, so make it a complete answer.\n\n{sub['body'].strip()}")
 
 
+def _repaired(m: dict) -> dict:
+    """A copy of a message whose cut-off tool calls (broken JSON) are sent as {}: one broken call in an old
+    chat would otherwise make the model server refuse every request in it."""
+    calls = m.get("tool_calls")
+    if not calls:
+        return m
+    fixed = []
+    for tc in calls:
+        try:
+            json.loads(tc["function"].get("arguments") or "{}")
+            fixed.append(tc)
+        except (ValueError, TypeError):
+            fixed.append({**tc, "function": {**tc["function"], "arguments": "{}"}})
+    return {**m, "tool_calls": fixed}
+
+
 def build_messages(cfg: Config, model_id: str, session: dict) -> list[dict]:
     """System instructions, then the chat, with the chat's context note on its first user message."""
     system = system_prompt(cfg, model_id, session)
     if session.get("design_project"):          # a chat on the Design page: the design skill is always on
         system += design_instructions()
     msgs = [{"role": "system", "content": system}]
-    history = session["messages"]
+    history = [_repaired(m) for m in session["messages"]]
     ctx = session.get("context") or ""
     if session.get("mood_note") and not session.get("agent") and personality.enabled(cfg):
         ctx += session["mood_note"]

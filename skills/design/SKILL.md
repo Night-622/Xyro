@@ -21,6 +21,11 @@ Outside the Design page (no `design_frame` tool), write the same kind of file wi
   illustrations only if you made them (see Assets). Never hotlink random images from the web.
 - The frame is shown in a locked-down iframe: no cookies, no storage, no forms that submit anywhere,
   no calls to Xyro. Buttons and links can look real but go nowhere (`href="#"`).
+- **Big pages go in parts.** One reply can only hold so much: if the HTML is over about 8,000
+  characters, send it as `design_frame` calls with `part` and `parts` (e.g. part 1 of 3: the head and
+  CSS; part 2: the top half of the body; part 3: the rest). Split anywhere; the pieces are joined in
+  order and the frame is saved when the last one arrives. Keep CSS tight (shared classes, CSS variables)
+  so pages stay small.
 
 ## Make it look designed, not generated
 - **Pick a direction first**: who it is for, one mood (calm, bold, playful, premium, neon…), one accent
