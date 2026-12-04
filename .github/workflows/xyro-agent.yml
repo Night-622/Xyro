@@ -1,0 +1,34 @@
+# Xyro as a GitHub agent: comment "@xyro <code> <what to do>" on an issue or pull request and the full Xyro
+# works on it on the owner's PC (a self-hosted runner labelled "xyro"), then opens a pull request (or adds
+# to the one it was asked on) and replies. See docs/github-agent.md.
+name: Xyro agent
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: xyro-agent          # one model fits in memory: one job at a time, the others wait
+  cancel-in-progress: false
+
+jobs:
+  xyro:
+    # Only the repository's owner, and only comments mentioning @xyro. The code is checked on the PC.
+    if: github.event.comment.author_association == 'OWNER' && contains(github.event.comment.body, '@xyro')
+    runs-on: [self-hosted, xyro]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Xyro works on it
+        shell: cmd
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # XYRO_PYTHON, XYRO_API_KEY, XYRO_CODE and XYRO_SITE come from the runner's .env file on the PC
+        run: '"%XYRO_PYTHON%" integrations\github\xyro_agent.py'

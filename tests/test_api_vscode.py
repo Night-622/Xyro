@@ -201,3 +201,23 @@ def test_undo_keeps_a_new_folder_the_owner_added_files_to_later(tmp_path):
     mine.write_text("owner's work", encoding="utf-8")
     client.post(f"/v1/xyro/undo/{sid}/1", headers=auth(plain))
     assert mine.read_text(encoding="utf-8") == "owner's work"
+
+
+def test_an_app_can_say_nobody_is_there_to_answer_questions(tmp_path, monkeypatch):
+    client, keys, runner, *_ = make_app(tmp_path)
+    _, plain = keys.create("app")
+    seen = {}
+    real = runner.start_chat
+
+    def spy(*a, **k):
+        seen.update(k)
+        return real(*a, **k)
+    monkeypatch.setattr(runner, "start_chat", spy)
+    with client.stream("POST", "/v1/xyro/chat", headers=auth(plain),
+                       json={"message": "hi", "model": "xyro", "session_id": "q1", "questions": False}) as r:
+        events(r)
+    assert seen.get("questions") is False
+    with client.stream("POST", "/v1/xyro/chat", headers=auth(plain),
+                       json={"message": "hi", "model": "xyro", "session_id": "q2"}) as r:
+        events(r)
+    assert seen.get("questions") is True

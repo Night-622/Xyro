@@ -105,7 +105,9 @@ def make_router(runner: Runner, keys: KeyStore, cfg: Config, proxy: Proxy | None
             s["project"], s["project_by"], s["context"] = str(folder), "api", chat_context(cfg, folder)
         q = runner.start_chat(s["id"], str(body.get("message") or ""), model_id,
                               effort=EFFORTS.get(str(body.get("effort", "medium")), "medium"),
-                              plan_mode=body.get("plan_mode"), source="api", key=key, key_lookup=keys.get)
+                              plan_mode=body.get("plan_mode"), source="api", key=key, key_lookup=keys.get,
+                              # "questions": false = nobody is there to answer (a GitHub job, a script)
+                              questions=body.get("questions", True) is not False)
 
         async def stream():
             # turn: this reply's number, for /v1/xyro/original and /v1/xyro/undo
