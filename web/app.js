@@ -329,7 +329,7 @@ function approvalCard(v, ev) {
   const row = el("div", "row");
   const yes = el("button", "primary", ev.kind === "plan" ? "Approve plan" : "Approve");
   const always = el("button", null, "Always allow in this chat");
-  const no = el("button", null, ev.kind === "plan" ? "Keep planning" : "Deny");
+  const no = el("button", null, ev.kind === "plan" ? "Not like this" : "Deny");
   const answer = async (approved, alw) => {
     [yes, always, no].forEach((b) => (b.disabled = true));
     c.classList.add("done");
@@ -338,6 +338,18 @@ function approvalCard(v, ev) {
   yes.onclick = () => answer(true, false); always.onclick = () => answer(true, true); no.onclick = () => answer(false, false);
   row.append(yes); if (!["delete", "plan", "self_edit"].includes(ev.kind)) row.append(always); row.append(no);
   c.append(row); v.body.append(c); v.textEl = null; scrollDown(true);
+}
+
+function grantBanner(v, ev) {
+  const b = el("div", "grant");
+  b.append(el("span", null, `📋 Working under your approved plan${ev.auto ? " (auto)" : ""}: it won't ask again for things inside it.`));
+  const end = el("button", "ghost", "End plan");
+  end.onclick = async () => {
+    end.disabled = true;
+    try { await api(`/api/grant/${state.session}/end`, { method: "POST" }); } catch {}
+    b.firstChild.textContent = "Plan ended: Xyro asks again before doing things.";
+  };
+  b.append(end); v.body.append(b); v.textEl = null; scrollDown(true);
 }
 
 // ---------- sending ----------
@@ -393,6 +405,9 @@ async function runSlash(cmd) {
     case "agents": showAgents(); return null;
     case "help": note(SLASH_HELP); return null;
     case "design": location.href = "/design"; return null;
+    case "auto":
+      if (!cmd.rest) { note("Say what to do after `/auto`, for example: `/auto tidy my game's scripts`."); return null; }
+      state.autoNext = true; return cmd.rest;
     case "skill": return `Use the ${cmd.arg} skill. ${cmd.rest}`.trim();
     default: note(`Unknown command \`/${cmd.arg}\`. Type \`/help\` for the list.`); return null;
   }
@@ -418,7 +433,8 @@ async function send(text, opts = {}) {
   const prog = el("div", "progress", ""); v.body.append(prog);
   setBusy(true);
   try {
-    const res = await api("/api/chat", { method: "POST", body: JSON.stringify({ session_id: state.session, command: opts.command, message: text, attachments: files, model: state.model, effort: $("#effort").value, plan_mode: $("#plan-mode").checked }) });
+    const res = await api("/api/chat", { method: "POST", body: JSON.stringify({ session_id: state.session, command: opts.command, message: text, attachments: files, model: state.model, effort: $("#effort").value, plan_mode: $("#plan-mode").checked, auto: !!state.autoNext }) });
+    state.autoNext = false;
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
     const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
     for (;;) {
@@ -441,6 +457,9 @@ function handle(v, prog, ev) {
     case "tool_end": if (ev.name === "agent") v.helper = null; toolEnd(v, ev); prog.dataset.base = ""; prog.textContent = ""; break;
     case "progress": setProg(v, prog, ev.text); break;
     case "approval": approvalCard(v, ev); break;
+    case "approval_auto": v.body.append(el("div", "auto-ok", ev.by === "plan" ? `✓ allowed by your plan: ${ev.title}`
+      : `${ev.approved ? "✓" : "✗"} ${ev.title} (the app's key setting decided)`)); v.textEl = null; break;
+    case "grant": grantBanner(v, ev); break;
     case "todos": renderTodos(ev.todos); break;
     case "mode": $("#plan-mode").checked = ev.plan_mode; syncPlan(); break;
     case "loading": setProg(v, prog, `Loading ${ev.model}… ${Math.round(ev.fraction * 100)}%`, ev.elapsed); break;

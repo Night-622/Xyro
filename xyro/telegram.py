@@ -18,7 +18,7 @@ from .config import Config
 
 TOKEN_RE = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{30,}$")
 LONG_REPLY_S = 60              # replies that took longer than this are sent to the phone when they finish
-PHONE_SAFE = {"write", "command", "mcp", "skill"}   # approval kinds the phone may answer (like API keys)
+PHONE_SAFE = {"write", "command", "mcp", "skill", "plan"}   # approval kinds the phone may answer
 MAX_TEXT = 4000                # Telegram allows 4,096 characters per message
 
 Api = Callable[[str, dict], Awaitable]
@@ -178,6 +178,13 @@ class TelegramBridge:
             self.state["chat_n"] = int(self.state.get("chat_n", 0)) + 1
             self._save()
             await self.send("New chat started.")
+        elif text.startswith("/auto"):
+            task = text[5:].strip()
+            if not task:
+                await self.send("Say what to do after /auto, for example: /auto tidy my game's scripts")
+            else:
+                asyncio.get_running_loop().create_task(self._chat(task, auto=True))
+                await asyncio.sleep(0)
         elif text == "/stop":
             self.runner.stop(self._sid())
             await self.send("Stopping.")
@@ -198,9 +205,9 @@ class TelegramBridge:
     def _sid(self) -> str:
         return f"tg-{abs(int(self.state['chat_id']))}-{int(self.state.get('chat_n', 0))}"
 
-    async def _chat(self, text: str) -> None:
+    async def _chat(self, text: str, auto: bool = False) -> None:
         model = self.state.get("model") if self.state.get("model") in self.cfg.models else self.cfg.default_model
-        q = self.runner.start_chat(self._sid(), text, model, source="telegram")
+        q = self.runner.start_chat(self._sid(), text, model, source="telegram", **({"auto": True} if auto else {}))
         if isinstance(q, dict):
             ev = q.get("busy", {})
             await self.send(f"{ev.get('model', 'Another model')} is busy with another chat right now; try again soon.")

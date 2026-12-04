@@ -15,7 +15,7 @@ def run(coro):
 def make_ctx(tmp_path: Path, answer: bool = True, ask=None):
     asked = []
 
-    async def approve(title, detail, kind):
+    async def approve(title, detail, kind, path=None):
         asked.append((kind, title, detail))
         return answer
 

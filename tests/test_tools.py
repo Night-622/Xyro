@@ -14,7 +14,7 @@ from xyro.tools.base import ToolContext
 def make_ctx(tmp_path: Path, answer: bool = True):
     asked = []
 
-    async def approve(title, detail, kind):
+    async def approve(title, detail, kind, path=None):
         asked.append((kind, title, detail))
         return answer
 
@@ -106,7 +106,7 @@ def test_media_tools_only_for_media_models():
     mini = {t.name for t in tools_for(model_media=False, plan_mode=False)}
     big = {t.name for t in tools_for(model_media=True, plan_mode=False)}
     assert "generate_image" not in mini and "generate_image" in big
-    assert "submit_plan" not in big
+    assert "submit_plan" in big            # one plan per task, in any chat (not only Plan mode)
 
 
 def test_submit_plan_turns_plan_mode_off_only_when_approved(tmp_path):

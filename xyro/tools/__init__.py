@@ -25,8 +25,6 @@ def tools_for(model_media: bool, plan_mode: bool, helper: bool = False, design_c
             continue
         if plan_mode and not t.read_only:
             continue
-        if not plan_mode and t.name == "submit_plan":
-            continue
         out.append(t)
     if not plan_mode:  # MCP tools may change things, so they're left out of planning mode
         from ..mcp import HUB

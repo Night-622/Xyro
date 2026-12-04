@@ -283,7 +283,8 @@ async def chat(request: Request):
     try:
         q = RUNNER.start_chat(sid, body.get("message") or "", body.get("model") or CFG.default_model,
                               effort=body.get("effort", "medium"), plan_mode=body.get("plan_mode"),
-                              attachments=body.get("attachments", []), command=body.get("command"))
+                              attachments=body.get("attachments", []), command=body.get("command"),
+                              auto=bool(body.get("auto")))
     except ValueError as e:
         raise HTTPException(400, str(e))
     return StreamingResponse(event_stream(sid, RUNNER.sessions[sid]["title"], q), media_type="text/event-stream",
@@ -427,6 +428,19 @@ async def undo(sid: str, turn: int, request: Request):
         raise HTTPException(409, "Wait for this chat to finish, or stop it, before undoing.")
     session(sid)                       # a bad chat id is refused here, as before
     return {"restored": RUNNER.undo(sid, turn)}
+
+
+@app.post("/api/grant/{sid}/end")
+async def end_grant(sid: str, request: Request):
+    """End plan: actions ask again until the next approved plan."""
+    check(request)
+    try:
+        s = RUNNER.session(sid)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    had = s.pop("grant", None) is not None
+    RUNNER.save(s)
+    return {"ended": had}
 
 
 @app.post("/api/stop/{sid}")

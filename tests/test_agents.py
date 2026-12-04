@@ -118,7 +118,7 @@ def make_ctx(tmp_path, answer=True):
     from xyro.tools.base import ToolContext
     asked = []
 
-    async def approve(title, detail, kind):
+    async def approve(title, detail, kind, path=None):
         asked.append((kind, title, detail))
         return answer
 
@@ -278,7 +278,7 @@ def run_chat(tmp_path, monkeypatch, replies, claim=None):
     monkeypatch.setattr(agent_mod.httpx, "AsyncClient", server.Client)
     emitted = []
 
-    async def approve(title, detail, kind):
+    async def approve(title, detail, kind, path=None):
         return True
 
     async def emit(ev):

@@ -50,7 +50,7 @@ def test_bad_server_is_skipped(tmp_path):
 def test_mcp_tool_asks_first(tmp_path):
     asked = []
 
-    async def approve(title, detail, kind):
+    async def approve(title, detail, kind, path=None):
         asked.append(kind)
         return False
 

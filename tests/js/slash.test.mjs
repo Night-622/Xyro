@@ -51,3 +51,9 @@ test("a model's own chosen command switches to it; old commands still work", () 
   assert.deepEqual(parseSlash("/nano", [], models), { action: "model", arg: "xyro-nano", rest: "" });
   assert.equal(parseSlash("/plan", [], [{ id: "xyro", command: "/plan" }]).action, "plan");
 });
+
+test("/auto starts a task that needs only one approved plan", () => {
+  assert.deepEqual(parseSlash("/auto tidy my game's scripts", []), { action: "auto", arg: "", rest: "tidy my game's scripts" });
+  assert.equal(parseSlash("/auto", []).action, "auto");
+  assert.match(SLASH_HELP, /\/auto/);
+});

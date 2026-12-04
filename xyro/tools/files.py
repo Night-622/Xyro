@@ -159,7 +159,7 @@ async def move_path(ctx: ToolContext, source: str, destination: str) -> ToolResu
         if reason:
             raise Refused(reason)
     if not (ctx.in_workspace(src) and ctx.in_workspace(dst)):
-        if not await ctx.approve("Move outside Xyro Files", f"{src}\n→ {dst}", "write"):
+        if not await ctx.approve("Move outside Xyro Files", f"{src}\n→ {dst}", "write", dst):
             return ToolResult("The user declined.", is_error=True)
     await ctx.save_checkpoint(src)
     await ctx.save_checkpoint(dst)
@@ -192,7 +192,7 @@ async def delete_path(ctx: ToolContext, path: str) -> ToolResult:
     if reason:
         raise Refused(reason)
     what = "folder and everything in it" if p.is_dir() else "file"
-    if not await ctx.approve(f"Delete {what}", str(p), "delete"):     # deletes always ask
+    if not await ctx.approve(f"Delete {what}", str(p), "delete", p):  # asks unless an approved /auto plan covers it
         return ToolResult("The user declined the delete.", is_error=True)
     await ctx.save_checkpoint(p)
     shutil.rmtree(p) if p.is_dir() else p.unlink()

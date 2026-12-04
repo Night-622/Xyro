@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .agent import Agent, _image_part
 from .checkpoints import Checkpoints
+from . import grants
 from .config import Config
 from .models import ModelError, ModelManager
 from .tools import ToolContext
@@ -36,6 +37,13 @@ def api_approve(policy: str, kind: str) -> str:
         return "allow" if kind in TRUSTED_KINDS else "ask"
     return "deny"
 # --- end approvals ---
+
+
+# Added to the owner's message when they start a task with /auto.
+AUTO_NOTE = ("\n\n[/auto: before changing anything, send ONE brief plan with submit_plan: 2-6 steps, the folders "
+             "you'll work in as paths in backticks, any place outside this chat's project in **bold** with its "
+             "path, and **Xyro itself** in bold only if you must change Xyro. Once approved, carry the whole "
+             "plan out without asking again.]")
 
 
 def busy_conflict(active: dict[str, str], sid: str, model_id: str,
@@ -138,7 +146,7 @@ class Runner:
     def start_chat(self, sid: str, message: str, model_id: str, *, effort: str = "medium",
                    plan_mode: bool | None = None, attachments=(), command: str | None = None,
                    source: str = "site", key: dict | None = None, key_lookup=None,
-                   questions: bool = True) -> asyncio.Queue | dict:
+                   questions: bool = True, auto: bool = False) -> asyncio.Queue | dict:
         """Start a run. Returns its event queue (ends with None), or {"busy": event} if another model
         is busy. Raises ValueError for a bad chat id or model."""
         s = self.session(sid)
@@ -152,6 +160,9 @@ class Runner:
         self.active[sid] = model_id      # claimed now, so a second request can't slip in
         s["stop"] = False
         s.setdefault("source", source)
+        if command != "compact":     # a new request: the last approved plan doesn't carry over
+            s.pop("grant", None)
+            s["auto_task"] = bool(auto)
         if plan_mode is not None:
             s["plan_mode"] = bool(plan_mode)
         text = (message or "").strip()
@@ -172,6 +183,8 @@ class Runner:
                 notes.append(f"file {a}")
         if notes:
             parts[0]["text"] += "\n\n[Attached: " + "; ".join(notes) + "]"
+        if auto and command != "compact":
+            parts[0]["text"] += AUTO_NOTE
         if command != "compact":
             s["messages"].append({"role": "user", "content": parts if len(parts) > 1 else parts[0]["text"]})
         s["turn"] = turn = s.get("turn", 0) + 1
@@ -185,7 +198,7 @@ class Runner:
 
         # --- approvals (protected) ---
         # Xyro's self-edits can't change this block (see selfedit.py).
-        async def approve(title: str, detail: str, kind: str) -> bool:
+        async def approve(title: str, detail: str, kind: str, path=None) -> bool:
             if key is not None:                 # an API chat: the key's live policy decides
                 live = key_lookup(key["id"]) if key_lookup else None   # revoked -> None -> refused
                 decision = api_approve(live["policy"], kind) if live else "deny"
@@ -194,6 +207,9 @@ class Runner:
                                 "approved": decision == "allow"})
                     return decision == "allow"
             elif s.get("auto", {}).get(kind) and kind not in ("delete", "plan", "self_edit"):
+                return True
+            elif grants.covers(s.get("grant"), kind, path):     # the owner's approved plan allows it
+                await emit({"type": "approval_auto", "title": title, "kind": kind, "approved": True, "by": "plan"})
                 return True
             aid = uuid.uuid4().hex[:10]
             fut = asyncio.get_running_loop().create_future()

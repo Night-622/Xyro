@@ -81,7 +81,7 @@ async def run_command(ctx: ToolContext, command: str, cwd: str = "", timeout_sec
                       background: bool = False) -> ToolResult:
     workdir = ctx.resolve(cwd) if cwd else ctx.workspace
     how = "in the background" if background else ""
-    if not await ctx.approve(f"Run a command {how}".strip(), f"{command}\n\n(in {workdir})", "command"):
+    if not await ctx.approve(f"Run a command {how}".strip(), f"{command}\n\n(in {workdir})", "command", workdir):
         return ToolResult("The user declined to run this command.", is_error=True)
     if background:
         job_id = uuid.uuid4().hex[:6]
@@ -242,15 +242,27 @@ async def forget(ctx: ToolContext, text: str) -> ToolResult:
 
 # --- planning mode -----------------------------------------------------------
 async def submit_plan(ctx: ToolContext, plan: str) -> ToolResult:
-    """Ends planning mode, but only if the user approves the plan."""
-    if not ctx.session.get("plan_mode"):
-        return ToolResult("Not in planning mode; just carry on.")
+    """Ask the owner to approve a brief plan once; actions inside it then don't ask again (see grants.py).
+    Also ends Plan mode."""
+    from .. import grants
     ok = await ctx.approve("Approve this plan?", plan, "plan")
-    if ok:
+    if not ok:
+        return ToolResult("The owner did not approve the plan. Ask what to change, then revise it.", is_error=True)
+    parsed = grants.parse_plan(plan)
+    folders = list(parsed["folders"])
+    for extra in (ctx.project, ctx.workspace):          # the chat's own places count too
+        if extra and str(Path(extra).resolve()) not in folders:
+            folders.append(str(Path(extra).resolve()))
+    auto = bool(ctx.session.get("auto_task"))
+    ctx.session["grant"] = {"folders": folders, "self": parsed["self"], "auto": auto, "plan": plan[:4000]}
+    if ctx.session.get("plan_mode"):
         ctx.session["plan_mode"] = False
         await ctx.emit({"type": "mode", "plan_mode": False})
-        return ToolResult("The user approved the plan. Planning mode is off: carry it out now, step by step.")
-    return ToolResult("The user did not approve the plan. Ask what to change, then revise it.", is_error=True)
+    await ctx.emit({"type": "grant", "auto": auto, "folders": folders, "self": parsed["self"] and auto})
+    allowed = ("edit, delete and run commands" if auto else "edit files and run commands")
+    more = " You may also change Xyro itself, as the plan says." if parsed["self"] and auto else ""
+    return ToolResult(f"The owner approved the plan. Carry it out now without asking again: you may {allowed} "
+                      f"inside {', '.join(folders)}.{more} Anything outside the plan will ask the owner first.")
 
 
 # --- questions -----------------------------------------------------------------
@@ -464,6 +476,9 @@ TOOLS = [
     Tool("remember", "Save a lasting fact about the user or their projects to long-term memory.",
          params(["fact"], fact=s("one fact")), remember),
     Tool("forget", "Remove memory lines containing this text.", params(["text"], text=s("text to match")), forget),
-    Tool("submit_plan", "In planning mode: present your finished plan for the user's approval.",
-         params(["plan"], plan=s("the plan, in markdown")), submit_plan, read_only=True),
+    Tool("submit_plan", "Before your first change in a task, send the owner ONE brief plan to approve (2-6 steps; "
+         "the folders you'll work in as paths in backticks; places outside this chat's project in **bold** with "
+         "their path; **Xyro itself** in bold only if you must change Xyro). Once approved, actions inside the "
+         "plan don't ask again. Also ends Plan mode.",
+         params(["plan"], plan=s("the brief plan, in markdown")), submit_plan, read_only=True),
 ]

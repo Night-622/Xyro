@@ -17,7 +17,7 @@ PAGE = "<!DOCTYPE html><html><body><h1>{}</h1></body></html>"
 def make_ctx(tmp_path, session):
     events = []
 
-    async def approve(title, detail, kind):
+    async def approve(title, detail, kind, path=None):
         return True
 
     async def emit(ev):

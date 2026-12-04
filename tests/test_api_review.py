@@ -16,7 +16,7 @@ from test_runner import FakeAgent, drain, make_runner
 def ctx_with(tmp_path, session, answer=False):
     asked = []
 
-    async def approve(title, detail, kind):
+    async def approve(title, detail, kind, path=None):
         asked.append(kind)
         return answer
 

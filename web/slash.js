@@ -7,6 +7,7 @@ export const SLASH_HELP = [
   "**Commands**",
   "- `/nano` `/xyro` `/pro` `/max` `/ultra`, or a model's own name such as `/nyx` — switch model (add a message after it to send one)",
   "- `/plan` — turn Plan mode on or off",
+  "- `/auto <task>` — Xyro sends one brief plan; once you approve it, it does the whole task without asking again",
   "- `/effort low|medium|high|max` — how long it thinks",
   "- `/compact` — shrink this chat into a summary",
   "- `/clear` — start a new chat",
@@ -34,6 +35,7 @@ export function parseSlash(text, skillNames = [], models = []) {
   }
   if (key === "project") return { action: "project", arg: rest, rest: "" };
   if (key === "design") return { action: "design", arg: "", rest };
+  if (key === "auto") return { action: "auto", arg: "", rest };
   // a model's own chosen command (Personality), e.g. /nyx
   const own = models.find((m) => (m.command || "").replace(/^\//, "").toLowerCase() === key);
   if (own) return { action: "model", arg: own.id, rest };

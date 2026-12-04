@@ -31,7 +31,7 @@ class ToolResult:
 class ToolContext:
     cfg: Config
     session: dict                                    # per-chat state: todos, plan_mode, approved_all...
-    approve: Callable[[str, str, str], Awaitable[bool]]   # (title, detail, kind) -> approved?
+    approve: Callable[..., Awaitable[bool]]          # (title, detail, kind[, path]) -> approved?
     emit: Callable[[dict], Awaitable[None]]          # push a progress event to the site
     models: Any = None                               # ModelManager (pause/resume around media work)
     model_id: str = ""
@@ -109,7 +109,7 @@ class ToolContext:
             raise Refused(reason)
         if self.in_workspace(path):
             return True
-        return await self.approve(f"{action} outside Xyro Files", str(path), "write")
+        return await self.approve(f"{action} outside Xyro Files", str(path), "write", path)
 
 
 Handler = Callable[..., Awaitable[ToolResult | str]]

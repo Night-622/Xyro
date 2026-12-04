@@ -35,7 +35,7 @@ def make_repo(tmp_path: Path) -> Path:
 def make_ctx(tmp_path, answer=True):
     asked = []
 
-    async def approve(title, detail, kind):
+    async def approve(title, detail, kind, path=None):
         asked.append((kind, title, detail))
         return answer
 
