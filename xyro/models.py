@@ -35,8 +35,9 @@ class ModelError(RuntimeError):
 
 
 def effective_ctx(spec: ModelSpec) -> int:
-    """Context size the server really gets: streamed models are capped to keep the KV cache small."""
-    return min(spec.ctx, 8192) if spec.kind == "moe-streamed" else spec.ctx
+    """Context size the server really gets: each model's own setting (measured per model in
+    docs/benchmarks.md; streamed models used to be capped at 8k from the hard-drive days)."""
+    return spec.ctx
 
 
 def cache_key(model_id: str, stable: str, tools: list[dict]) -> str:
@@ -106,6 +107,8 @@ class ModelManager:
             a += ["--mmproj", str(spec.vision)]
         else:
             a += ["--no-mmproj"]
+        if spec.kv_type:                # memory notes at 8-bit: half the size, so a bigger context fits
+            a += ["-ctk", spec.kv_type, "-ctv", spec.kv_type]
         if spec.mtp:
             a += ["--spec-type", "draft-mtp"]
             if spec.mtp_file and spec.mtp_file.is_file():

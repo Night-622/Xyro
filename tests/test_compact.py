@@ -56,8 +56,7 @@ def test_no_recompaction_of_a_lone_summary():
     assert old == [] and recent == msgs
 
 
-def test_effective_ctx_caps_streamed_models(tmp_path):
-    s = ModelSpec(id="m", display="M", command="/m", file=tmp_path / "m.gguf", kind="moe-streamed", role="", ctx=32768)
-    assert effective_ctx(s) == 8192
-    s.kind = "moe"
-    assert effective_ctx(s) == 32768
+def test_effective_ctx_is_the_models_own_setting(tmp_path):
+    # streamed models used to be capped at 8k; each model's setting now says (measured per model)
+    s = ModelSpec(id="m", display="M", command="/m", file=tmp_path / "m.gguf", kind="moe-streamed", role="", ctx=65536)
+    assert effective_ctx(s) == 65536

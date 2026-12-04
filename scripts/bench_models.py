@@ -31,11 +31,12 @@ XYRO_SERVER = Path(__file__).resolve().parent.parent / "engine" / "build" / "xyr
 async def bench(model_id: str, placement: str | None, ubatch: int | None, threads: int | None, port: int,
                 exe: str = "llama", extra: list[str] | None = None, max_tokens: int = 220,
                 file: str | None = None, mtp: bool | None = None, short: bool = False,
-                temperature: float = 0.6) -> str:
+                temperature: float = 0.6, ctx: int | None = None, kv: str | None = None) -> str:
     cfg = config.load()
     spec = cfg.models[model_id]
     over = {k: v for k, v in (("placement", placement), ("ubatch", ubatch), ("threads", threads),
-                              ("file", Path(file) if file else None), ("mtp", mtp)) if v is not None}
+                              ("file", Path(file) if file else None), ("mtp", mtp), ("ctx", ctx),
+                              ("kv_type", kv)) if v is not None}
     if exe == "plain":                   # plain llama-server, none of Xyro's engine settings
         over.update(engine="llama", engine_args=[])
     spec = cfg.models[model_id] = dataclasses.replace(spec, **over)
@@ -89,12 +90,14 @@ def main() -> None:
     p.add_argument("--file", help="another model file for the same model")
     p.add_argument("--mtp", choices=["on", "off"])
     p.add_argument("--temp", type=float, default=0.6, help="0 = always the same answer (for comparisons)")
+    p.add_argument("--ctx", type=int, help="context size to try")
+    p.add_argument("--kv", help="KV cache type to try, e.g. q8_0 (empty string = f16)")
     p.add_argument("--short", action="store_true",
                    help="a one-line prompt and no tools: measures writing speed without minutes of prompt reading")
     a = p.parse_args()
     print(asyncio.run(bench(a.model, a.placement, a.ubatch, a.threads, a.port, a.exe,
                             a.extra.split() if a.extra else None, a.max_tokens, a.file,
-                            None if a.mtp is None else a.mtp == "on", a.short, a.temp)), flush=True)
+                            None if a.mtp is None else a.mtp == "on", a.short, a.temp, a.ctx, a.kv)), flush=True)
 
 
 if __name__ == "__main__":

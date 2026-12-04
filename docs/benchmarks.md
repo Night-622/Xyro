@@ -198,3 +198,22 @@ cache. Answers are identical with it on and off.
 For Ultra the reading still waits for each layer's router, so disk and math take turns (about 1.9 GB/s
 effective of the drive's 5.2). Next: guess the next layer's experts early and read them while the
 current layer computes.
+
+## Bigger memory (context) for every model (2026-12-04)
+
+The KV cache ("memory notes") is stored at 8 bits (`kv_type = "q8_0"`): half the size of f16, so a
+bigger context fits, and measured no slower (Nyx at 32k: 93.6 tok/s f16, 95.0 q8; at 128k q8 is faster
+than f16, 35.8 vs 25.2). These models keep full attention on only 1 layer in 4, so the notes are small.
+Very large contexts (128k+) crowd the GPU and slow writing; the old hard 8k cap on streamed models
+(from the hard-drive days) is gone. Writing speed, one-line prompt, warm runs:
+
+| Model | Before | Now | Writing |
+|---|---|---|---|
+| Nyx (Nano) | 32k | **64k** | 79 tok/s (95 at 32k; 36 at 128k) |
+| Elara (Xyro) | 32k | **64k** | 32 tok/s, same as 32k (19–23 at 128k) |
+| Sable (Pro) | 16k | **64k** | 4.7 tok/s (5.3 at 16k) |
+| Vesper (Max) | 8k | **32k** | 9.8 tok/s, same as 8k (7.2 at 64k, first run) |
+| Lumen (Ultra) | 8k | **32k** | 3.1 s/word (2.8 at 8k) |
+
+Note: the first run after switching models is slower while the model's files come into memory
+(Elara 21 tok/s cold vs 32 warm at the same settings).

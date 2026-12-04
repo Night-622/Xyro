@@ -148,3 +148,26 @@ mtp_file = 'C:/XyroModels/xyro/MTP/mtp.gguf'
 """, encoding="utf-8")
     cfg = config.load(toml)
     assert cfg.models["p"].mtp_file.as_posix().endswith("MTP/mtp.gguf")
+
+
+def test_the_memory_notes_can_be_stored_at_8_bit(tmp_path):
+    s = spec(tmp_path, "dense")
+    assert "-ctk" not in args(tmp_path, s)
+    s.kv_type = "q8_0"
+    a = args(tmp_path, s)
+    assert a[a.index("-ctk") + 1] == "q8_0" and a[a.index("-ctv") + 1] == "q8_0"
+
+
+def test_config_reads_the_memory_note_type(tmp_path):
+    from xyro import config
+    toml = tmp_path / "x.toml"
+    toml.write_text(f"""workspace = '{(tmp_path / "ws").as_posix()}'
+[models.p]
+display = "P"
+command = "/p"
+file = 'C:/m.gguf'
+ctx = 65536
+kv_type = "q8_0"
+""", encoding="utf-8")
+    m = config.load(toml).models["p"]
+    assert m.kv_type == "q8_0" and m.ctx == 65536

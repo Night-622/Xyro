@@ -29,7 +29,8 @@ mtp     = true               # multi-token prediction layers: writes faster
 ubatch  = 2048
 threads = 16
 role    = "fastest, quick tasks"
-ctx     = 32768
+ctx     = 65536              # was 32k; 8-bit memory notes: 79 tok/s (95 at 32k)
+kv_type = "q8_0"
 
 [models.xyro]
 display = "Xyro"
@@ -41,7 +42,8 @@ placement = "fit"            # measured fastest (2026-12-03 sweep): 50 tok/s wri
 ubatch  = 2048
 threads = 16
 role    = "fast, everyday; images, video, 3D"
-ctx     = 32768
+ctx     = 65536              # was 32k; 8-bit memory notes: same speed as 32k (32 tok/s, warm)
+kv_type = "q8_0"
 media   = true               # makes images, short videos and simple 3D models
 
 [models.xyro-pro]
@@ -55,7 +57,8 @@ mtp     = true               # Qwen3.8's own MTP head (a separate 1.4 GB file): 
 mtp_file = 'C:\XyroModels\xyro\MTP\mtp-Qwen3.8-27B-Q4_0.gguf'
 threads = 16
 role    = "sharpest reasoning, images, video, 3D"
-ctx     = 16384
+ctx     = 65536              # was 16k (chats overflowed); 8-bit notes: 4.7 tok/s (5.3 at 16k)
+kv_type = "q8_0"
 media   = true
 
 [models.xyro-max]
@@ -67,7 +70,8 @@ kind    = "moe-streamed"     # 125B total, about 6B active, experts streamed fro
 ubatch  = 4096               # one pass over the experts for a whole prompt: 48 tok/s reading (was 24)
 threads = 16                 # measured fastest: 10.8 tok/s writing
 role    = "big, slow, deep"
-ctx     = 8192
+ctx     = 32768              # was capped at 8k; 8-bit notes: 9.8 tok/s, same as 8k
+kv_type = "q8_0"
 media   = true
 
 [models.xyro-ultra]
@@ -85,5 +89,6 @@ threads = 16
 engine  = "xyro"
 engine_args = ["-ngl", "0", "-ot", 'exps=CPU,blk\.\d+\.=XYRO_PINNED,output\.weight=XYRO_PINNED']
 role    = "huge, overnight jobs"
-ctx     = 8192
+ctx     = 32768              # was capped at 8k; 8-bit notes: 3.1 s/word (2.8 at 8k)
+kv_type = "q8_0"
 media   = true
