@@ -17,10 +17,14 @@ async def design_frame(ctx: ToolContext, name: str, html: str, device: str = "",
     if not project:
         return ToolResult("design_frame only works in chats started from the Design page. To make a design "
                           "here, write an .html file with write_file instead.", is_error=True)
-    if parts or part:                    # a big frame sent in pieces: saved once the last one arrives
+    try:
         part, parts = int(part or 0), int(parts or 0)
-        if not (1 <= part <= parts <= 8):
-            return ToolResult("Use part 1..parts with parts between 2 and 8 (e.g. part=1, parts=3).", is_error=True)
+    except (TypeError, ValueError):
+        return ToolResult(f"part and parts must be numbers (got part={part!r}, parts={parts!r}).", is_error=True)
+    if parts > 1:                        # a big frame sent in pieces: saved once the last one arrives
+        if not (1 <= part <= parts <= 20):
+            return ToolResult(f"Got part {part} of {parts}: part must be 1 to {parts}, and parts at most 20 "
+                              "(e.g. part=1, parts=3). Leave both out for a page in one piece.", is_error=True)
         drafts = ctx.session.setdefault("frame_parts", {})
         draft = drafts.get(name)
         if part == 1 or not draft or draft.get("parts") != parts:
@@ -87,7 +91,7 @@ TOOLS = [
                                        "changing a frame to keep its device; new frames default to desktop."},
                 part={"type": "integer", "description": "For a big page (over about 8,000 characters): which "
                                                         "piece this is, 1 to parts. Leave out for a small page."},
-                parts={"type": "integer", "description": "How many pieces the page is sent in (2-8). The frame "
+                parts={"type": "integer", "description": "How many pieces the page is sent in (2-20). The frame "
                                                          "is saved when the last piece arrives."}),
          design_frame),
     Tool("design_look", "See a frame the way the owner sees it: renders it at its device size and shows you "

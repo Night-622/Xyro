@@ -302,3 +302,21 @@ def test_design_look_is_offered_with_design_frame():
     names = {t.name for t in tools_for(True, False, design_chat=True)}
     assert {"design_frame", "design_look"} <= names
     assert "design_look" not in {t.name for t in tools_for(True, False, design_chat=False)}
+
+
+def test_part_numbers_are_forgiving(tmp_path):
+    from xyro.tools import design as D
+    ctx, events = make_ctx(tmp_path, {"design_project": "Site"})
+    page = "<!DOCTYPE html><html><body>one piece</body></html>"
+    r = run(D.design_frame(ctx, "Solo", page, part=1, parts=1))          # "part 1 of 1" = the whole page
+    assert not r.is_error and events and events[-1]["frame"] == "Solo"
+    r = run(D.design_frame(ctx, "Zero", page, part=0, parts=0))          # no parts at all
+    assert not r.is_error
+    r = run(D.design_frame(ctx, "Str", "<html><body>a", part="1", parts="2"))   # numbers sent as text
+    assert not r.is_error and "part 1 of 2" in r.text
+    r = run(D.design_frame(ctx, "Str", "b</body></html>", part="2", parts="2"))
+    assert not r.is_error and events[-1]["frame"] == "Str"
+    many = [run(D.design_frame(ctx, "Big", f"<p>{i}</p>", part=i, parts=12)) for i in range(1, 13)]
+    assert not any(x.is_error for x in many) and events[-1]["frame"] == "Big"   # up to 20 parts
+    bad = run(D.design_frame(ctx, "Bad", "x", part=5, parts=3))
+    assert bad.is_error and "5" in bad.text and "3" in bad.text                    # says what it got
