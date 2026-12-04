@@ -12,7 +12,7 @@ const IMG = /\.(png|jpe?g|webp|gif|bmp|svg)$/i, VID = /\.(mp4|webm|mov|m4v|ogv)$
 // The greeting lives in the welcome screen, which is taken out of the page while a chat is open:
 // keep our own reference instead of looking it up.
 const GREETING = document.getElementById("greeting");
-const state = { session: localStorage.getItem("xyro.session") || null, model: localStorage.getItem("xyro.model"), models: [], busy: false, attachments: [], filesPath: "", skills: [], chats: [], searchHits: null };
+const state = { session: localStorage.getItem("xyro.session") || null, model: localStorage.getItem("xyro.model"), models: [], busy: false, attachments: [], filesPath: "", skills: [], chats: [], searchHits: null, queueCount: 0 };
 
 // ---------- models ----------
 async function loadModels() {
@@ -433,9 +433,20 @@ async function send(text, opts = {}) {
   const prog = el("div", "progress", ""); v.body.append(prog);
   setBusy(true);
   try {
-    const res = await api("/api/chat", { method: "POST", body: JSON.stringify({ session_id: state.session, command: opts.command, message: text, attachments: files, model: state.model, effort: $("#effort").value, plan_mode: $("#plan-mode").checked, auto: !!state.autoNext }) });
+    const res = await api("/api/chat", { method: "POST", body: JSON.stringify({ session_id: state.session, command: opts.command, message: text, attachments: files, model: state.model, effort: $("#effort").value, plan_mode: $("#plan-mode").checked, auto: !!state.autoNext, urgent: text.startsWith("/urgent ") || text.trim() === "/urgent" }) });
     state.autoNext = false;
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    const j = await res.json();
+    if (j.queued) {
+      // Message was queued
+      state.queueCount = j.position || 0;
+      updateQueueIndicator();
+      v.body.append(el("div", "queued-msg", `⏳ Queued (position ${j.position}). Xyro will get to it shortly.`));
+      prog.remove();
+      setBusy(false);
+      loadChats();
+      return;
+    }
     const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
     for (;;) {
       const { value, done } = await reader.read(); if (done) break;
