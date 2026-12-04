@@ -68,6 +68,7 @@ def reply_comment(model: str, text: str, pr_url: str | None, error: str | None) 
     if error:
         body = f"**{model}** couldn't finish: {error}"
     else:
+        text = re.sub(r"\n{3,}", "\n\n", text)       # tool steps leave runs of blank lines
         body = f"**{model}:**\n\n{text.strip() or '(no reply)'}"
         body += (f"\n\n**Changes:** {pr_url}" if pr_url else "\n\n_(Xyro didn't change any files.)_")
     if len(body) > MAX_COMMENT:
