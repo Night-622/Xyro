@@ -403,7 +403,25 @@ async def notify(ctx: ToolContext, message: str) -> ToolResult:
     return ToolResult("Sent to the owner's phone.")
 
 
+async def recall(ctx: ToolContext, query: str, limit: int = 5) -> ToolResult:
+    """Search Xyro's archive of every earlier chat (its "HDD") for what you need."""
+    from .. import recall as archive
+    store = archive.ARCHIVE
+    if store is None:
+        return ToolResult("The archive isn't available.", is_error=True)
+    hits = await asyncio.to_thread(store.search, query, max(1, min(int(limit or 5), 10)))
+    if not hits:
+        return ToolResult("Nothing in the archive matches that. Try other words.")
+    return ToolResult("\n\n".join(
+        f'From "{h["title"]}" ({datetime.fromtimestamp(h["time"]):%d %b %Y}, {h["role"]}):\n{h["text"]}'
+        for h in hits))
+
+
 TOOLS = [
+    Tool("recall", "Search your archive of every earlier chat with the owner (your long-term memory on disk): "
+         "decisions, designs, code, facts from past chats or from before this chat was summarised.",
+         params(["query"], query=s("what you're looking for, in a few words"), limit=i("how many pieces, up to 10")),
+         recall, read_only=True),
     Tool("notify", "Send the owner a short message on their phone (Telegram). Use it when they ask to be told "
          "when something is done, or when a long job finishes and they may be away.",
          params(["message"], message=s("what to tell them, short")), notify, read_only=True),

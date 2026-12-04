@@ -16,6 +16,8 @@ from pathlib import Path
 from .agent import Agent, _image_part
 from .checkpoints import Checkpoints
 from . import grants
+from .compact import SUMMARY_TAG
+from .recall import note_for as recall_note_for
 from .config import Config
 from .models import ModelError, ModelManager
 from .tools import ToolContext
@@ -80,8 +82,9 @@ class Runner:
         self.approvals: dict[str, asyncio.Future] = {}
         self.questions: dict[str, asyncio.Future] = {}
         self.held: dict[str, str] = {}   # chat -> its own model, while its subagent runs on another
-        self.stop_events: dict[str, asyncio.Event] = {}
-        self.watchers: list = []          # (chat id, event) callbacks for every chat (the phone bridge)   # per running chat: Stop sets it, every wait listens
+        self.stop_events: dict[str, asyncio.Event] = {}   # per running chat: Stop sets it, every wait listens
+        self.watchers: list = []          # (chat id, event) callbacks for every chat (the phone bridge)
+        self.recall = None                # Recall: the archive on disk (set by the site)
         self.servable: set[str] = set()                # files outside Xyro Files the page may show
         self.pending: dict[str, dict] = {}             # approvals from API chats, waiting on the site
         self.owner: dict[str, str] = {}                # approval/question id -> chat id
@@ -129,6 +132,40 @@ class Runner:
                 self.held.setdefault(sid, self.active[sid])   # it needs this one back afterwards
             self.active[sid] = model_id   # so other chats see which model this one needs now
         return True
+
+    # --- Recall: the archive on disk -----------------------------------------------------------
+    def _recall_note(self, sid: str, s: dict, text: str) -> None:
+        """Pieces of earlier chats that match this message, added to it for this run only."""
+        s.pop("recall_note", None)
+        if self.recall is None or not text.strip():
+            return
+        summarised = any(isinstance(m.get("content"), str) and m["content"].startswith(SUMMARY_TAG)
+                         for m in s["messages"][:1])
+        try:
+            hits = self.recall.search(text, k=3, exclude=None if summarised else sid, min_words=2)
+        except Exception:
+            return
+        note = recall_note_for(hits)
+        if note:
+            s["recall_note"] = note
+
+    def _archive(self, sid: str, s: dict) -> None:
+        """Put this run's new messages in the archive (so a later summary loses nothing)."""
+        if self.recall is None:
+            return
+        msgs = s["messages"]
+        start = s.get("recall_n", 0)
+        if start > len(msgs):
+            start = 0
+        for m in msgs[start:]:
+            c = m.get("content")
+            text = c if isinstance(c, str) else " ".join(p.get("text", "") for p in c or [] if isinstance(p, dict))
+            if m.get("role") in ("user", "assistant", "tool") and text and not text.startswith(SUMMARY_TAG):
+                try:
+                    self.recall.add(sid, s.get("title", ""), m["role"], text[:6000])
+                except Exception:
+                    break
+        s["recall_n"] = len(msgs)
 
     def _watch(self, sid: str, ev: dict) -> None:
         for w in self.watchers:
@@ -187,6 +224,7 @@ class Runner:
             parts[0]["text"] += AUTO_NOTE
         if command != "compact":
             s["messages"].append({"role": "user", "content": parts if len(parts) > 1 else parts[0]["text"]})
+            self._recall_note(sid, s, text)
         s["turn"] = turn = s.get("turn", 0) + 1
         s.setdefault("ui", []).append({"role": "user", "text": text, "files": attachments, "model": model_id})
 
@@ -287,6 +325,7 @@ class Runner:
                     reply["checkpoint"] = {"turn": turn, "files": changed, "ended": time.time()}
                     await queue.put({"type": "checkpoint", "turn": turn, "files": changed})
                 s["ui"].append(reply)
+                self._archive(sid, s)
                 self.save(s)
                 last = next((m for m in reversed(s["messages"]) if m.get("role") == "assistant"), {})
                 self._watch(sid, {"type": "run_end", "seconds": time.monotonic() - began,

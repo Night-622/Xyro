@@ -85,4 +85,7 @@ async def compact(base_url: str, session: dict, ctx_tokens: int) -> str | None:
     session["messages"] = [{"role": "user", "content": note}] + recent
     session["ctx_used"] = 0
     session.pop("ctx_msgs", None)
+    if "recall_n" in session:            # keep the archive pointer on the same messages
+        n = session["recall_n"]
+        session["recall_n"] = 1 + (n - len(old)) if n > len(old) else 1
     return summary

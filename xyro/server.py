@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import config, personality, telegram
+from . import config, personality, recall, telegram
 from .agent import Agent
 from .agents import list_agents
 from .models import ModelError, ModelManager
@@ -41,6 +41,9 @@ AGENT = Agent(CFG, MODELS)
 WEB = config.ROOT / "web"
 RUNNER = Runner(CFG, MODELS, AGENT)
 TELEGRAM = telegram.TelegramBridge(CFG, RUNNER)   # Xyro on the owner's phone
+ARCHIVE = recall.Recall(CFG.recall_dir if CFG.recall_dir and Path(CFG.recall_dir).anchor
+                        and Path(Path(CFG.recall_dir).anchor).exists() else CFG.workspace / ".xyro" / "recall")
+recall.ARCHIVE = RUNNER.recall = ARCHIVE      # Xyro's "HDD": every chat, searchable; idle chats packed
 telegram.BRIDGE = TELEGRAM
 RUNNER.watchers.append(lambda sid, ev: TELEGRAM.watch(sid, ev))
 CHATS, CHECKPOINTS = RUNNER.chats, RUNNER.checkpoints
@@ -64,6 +67,27 @@ def _kill_stray_backends() -> None:
                    capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
+async def _archive_upkeep() -> None:
+    """Recall upkeep: the first time, put existing chats in the archive; then pack idle chats (5 min)."""
+    try:
+        if await asyncio.to_thread(ARCHIVE.empty):
+            for f in sorted(RUNNER.chats.glob("*.json")):
+                try:
+                    s = json.loads(f.read_text(encoding="utf-8"))
+                    s = RUNNER.sessions.get(s["id"], s)        # the live copy if the chat is open
+                    await asyncio.to_thread(RUNNER._archive, s["id"], s)
+                    RUNNER.save(s)                             # remembers how far it was archived
+                except Exception:
+                    continue
+        while True:
+            await asyncio.to_thread(ARCHIVE.compress_idle, 300, set(RUNNER.active))
+            await asyncio.sleep(60)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        print(f"Recall upkeep stopped: {type(e).__name__}: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _kill_stray_backends()
@@ -73,6 +97,7 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"MCP servers not loaded: {type(e).__name__}: {e}")
     TELEGRAM.start()                 # the phone bridge (only once a bot token is set)
+    archive_task = asyncio.create_task(_archive_upkeep())
     yield
     await TELEGRAM.stop()
     await HUB.stop()
@@ -271,6 +296,7 @@ async def delete_session(sid: str, request: Request):
     session(sid)                       # validates the id (it becomes a file name)
     SESSIONS.pop(sid, None)
     (RUNNER.chats / f"{sid}.json").unlink(missing_ok=True)
+    await asyncio.to_thread(ARCHIVE.forget, sid)
     return {"ok": True}
 
 

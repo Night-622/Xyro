@@ -78,6 +78,7 @@ class Config:
     ram_gb: float = 32
     cpu_threads: int = 16
     workspace: Path = Path.home() / "Documents" / "Xyro Files"
+    recall_dir: Path | None = Path(r"E:\XyroRecall")   # the archive ("HDD"); falls back to .xyro/recall
     models: dict[str, ModelSpec] = field(default_factory=dict)
     default_model: str = "xyro"
 
@@ -94,6 +95,8 @@ def load(path: Path | None = None) -> Config:
         cpu_threads=int(hw.get("cpu_threads", 16)),
         default_model=raw.get("default_model", "xyro"),
     )
+    if raw.get("recall_dir"):
+        cfg.recall_dir = Path(os.path.expandvars(raw["recall_dir"]))
     if "workspace" in raw:
         cfg.workspace = Path(os.path.expandvars(raw["workspace"]))
     for mid, m in raw.get("models", {}).items():

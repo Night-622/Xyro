@@ -132,6 +132,18 @@ def build_messages(cfg: Config, model_id: str, session: dict) -> list[dict]:
         system += design_instructions()
     msgs = [{"role": "system", "content": system}]
     history = [_repaired(m) for m in session["messages"]]
+    note = session.get("recall_note")
+    if note and not session.get("agent"):           # pieces from the archive ride on the newest message
+        last = next((i for i in range(len(history) - 1, -1, -1) if history[i].get("role") == "user"), None)
+        if last is not None:
+            m = copy.deepcopy(history[last])
+            if isinstance(m["content"], str):
+                m["content"] += note
+            else:
+                text = next((p for p in m["content"] if p.get("type") == "text"), None)
+                if text is not None:
+                    text["text"] += note
+            history[last] = m
     ctx = session.get("context") or ""
     if session.get("mood_note") and not session.get("agent") and personality.enabled(cfg):
         ctx += session["mood_note"]
