@@ -70,7 +70,9 @@ async def design_look(ctx: ToolContext, name: str) -> ToolResult:
     return ToolResult(f"Here is '{f['name']}' (version {f['current']}) as it looks at {w}x{h}, top of the page. "
                       "Check it like a designer: alignment and spacing, text that's cut off or overlapping, "
                       "contrast, empty or crowded areas, anything that looks broken or generic. If something's "
-                      "off, fix it with design_frame (same name). If it's good, say so briefly.",
+                      "off, send the whole fixed page with design_frame (same name; in parts if it's big). Its "
+                      f"current HTML is in {store.frame_path(project, f['name'])} if you need to read it "
+                      "(don't edit that file directly). If it's good, say so briefly.",
                       images=[str(out)])
 
 
