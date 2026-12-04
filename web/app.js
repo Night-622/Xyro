@@ -465,7 +465,7 @@ async function send(text, opts = {}) {
       let i; while ((i = buf.indexOf("\n\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 2); if (line.startsWith("data: ")) handle(v, prog, JSON.parse(line.slice(6))); }
     }
   } catch (e) { v.body.append(el("div", "error", String(e))); }
-  finally { prog.remove(); setBusy(false); loadChats(); refreshStatus(); }
+  finally { prog.remove(); state.queueCount = 0; updateQueueIndicator(); setBusy(false); loadChats(); refreshStatus(); }
 }
 function handle(v, prog, ev) {
   switch (ev.type) {
