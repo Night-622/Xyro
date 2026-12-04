@@ -89,6 +89,8 @@ class Runner:
         self.pending: dict[str, dict] = {}             # approvals from API chats, waiting on the site
         self.owner: dict[str, str] = {}                # approval/question id -> chat id
         self.approval_timeout = 600.0                  # seconds an API chat waits for the owner
+        self._queue: list[dict] = []                   # global message queue: [{sid, message, model, ...}]
+        self._queue_lock = asyncio.Lock()              # protects _queue
 
     # --- chats on disk -------------------------------------------------------
     def _other_case(self, sid: str) -> bool:
@@ -332,9 +334,48 @@ class Runner:
                                   "model": self.cfg.models[model_id].display, "title": s.get("title", ""),
                                   "text": last.get("content") if isinstance(last.get("content"), str) else ""})
                 await queue.put(None)
+                # After finishing, try to process the queue
+                asyncio.create_task(self._process_queue())
 
         asyncio.create_task(worker())
+        # Start the queue processor if this is the only active chat
+        asyncio.create_task(self._process_queue())
         return queue
+
+    async def _process_queue(self) -> None:
+        """After a chat finishes, check the queue and start the next message."""
+        while True:
+            item = None
+            async with self._queue_lock:
+                # Look for /urgent first, then normal
+                for i, q in enumerate(self._queue):
+                    if q.get("urgent"):
+                        item = self._queue.pop(i)
+                        break
+                if item is None and self._queue:
+                    item = self._queue.pop(0)
+            if item is None:
+                break
+            # Check no other chat is running
+            if self.active:
+                # Put it back and wait
+                async with self._queue_lock:
+                    self._queue.insert(0 if item.get("urgent") else 0, item)
+                await asyncio.sleep(0.5)
+                continue
+            # Start the queued message
+            sid = item["sid"]
+            model_id = item.get("model", self.cfg.default_model)
+            try:
+                self.start_chat(sid, item["message"], model_id,
+                                effort=item.get("effort", "medium"),
+                                plan_mode=item.get("plan_mode"),
+                                attachments=item.get("attachments", []),
+                                command=item.get("command"),
+                                auto=item.get("auto", False))
+            except Exception:
+                pass  # bad session/model, skip
+            await asyncio.sleep(0.3)
 
     def known(self, sid: str) -> bool:
         """A chat that exists (in memory or saved), without creating one."""
