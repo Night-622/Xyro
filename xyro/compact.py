@@ -84,4 +84,5 @@ async def compact(base_url: str, session: dict, ctx_tokens: int) -> str | None:
         note += "\n\nCurrent to-do list: " + json.dumps(todos, ensure_ascii=False)
     session["messages"] = [{"role": "user", "content": note}] + recent
     session["ctx_used"] = 0
+    session.pop("ctx_msgs", None)
     return summary

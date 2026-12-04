@@ -13,7 +13,7 @@ from typing import AsyncIterator
 import httpx
 
 from .config import Config
-from .compact import compact
+from .compact import _chars, compact
 from .models import ModelManager, cache_key, effective_ctx
 from .tools import ToolContext, ToolResult, tools_for
 from .tools.base import Refused
@@ -23,6 +23,28 @@ from .agents import model_id as model_id_for
 from .prompt import build_messages, chat_context, system_prompt
 
 MAX_STEPS = 60
+CHARS_PER_TOKEN = 3          # a cautious guess (code and paths often tokenize at ~3 characters)
+
+
+def estimate_tokens(session: dict) -> int:
+    """The next request's size: the last measured size plus what was added since (tool results, files).
+    Measured on the model's own numbers when it can, so it only guesses for the new part."""
+    msgs = session.get("messages", [])
+    used, n = int(session.get("ctx_used") or 0), session.get("ctx_msgs")
+    if not used or n is None or n > len(msgs):
+        return sum(_chars(m) for m in msgs) // CHARS_PER_TOKEN
+    return used + sum(_chars(m) for m in msgs[n:]) // CHARS_PER_TOKEN
+
+
+def fit_tool_result(text: str, ctx_tokens: int) -> str:
+    """One tool result may use at most a quarter of the model's memory; the middle of a longer one is cut."""
+    max_chars = ctx_tokens * CHARS_PER_TOKEN // 4
+    if len(text) <= max_chars:
+        return text
+    head, tail = text[: max_chars * 3 // 4], text[-(max_chars // 4):]
+    left_out = len(text) - len(head) - len(tail)
+    return (f"{head}\n\n…(cut: {left_out:,} characters left out so this fits in your memory. Read smaller parts, "
+            f"e.g. read_file with offset and limit, or search for what you need.)…\n\n{tail}")
 
 # effort -> llama-server request fields (Qwen/MiMo thinking).
 EFFORT = {
@@ -133,6 +155,7 @@ class Agent:
             yield {"type": "status", "text": ""}
             return
 
+        shrunk_for_overflow = False
         for step in range(MAX_STEPS):
             if session.get("stop"):
                 yield {"type": "status", "text": "Stopped."}
@@ -142,7 +165,7 @@ class Agent:
                     yield ev
                 if ctx.stopped:
                     return
-            if session.get("ctx_used", 0) > 0.75 * limit:   # the next request might not fit
+            if estimate_tokens(session) > 0.75 * limit:    # the next request might not fit
                 yield {"type": "status", "text": "Shrinking the chat to fit…"}
                 # the chat only changes once the summary is done, so stopping half-way is safe
                 if await wait_or_stop(compact(self.models.base_url, session, limit), ctx.stop_event) == "stopped":
@@ -169,6 +192,18 @@ class Agent:
                 async with client.stream("POST", f"{self.models.base_url}/v1/chat/completions", json=body) as r:
                     if r.status_code != 200:
                         err = (await r.aread()).decode("utf-8", "replace")
+                        if r.status_code == 400 and "exceed_context_size" in err and not shrunk_for_overflow:
+                            # Still too long for this model (e.g. after switching to one with less memory):
+                            # cut big tool results, shrink the chat, and ask again once.
+                            shrunk_for_overflow = True
+                            yield {"type": "status", "text": "Too long for this model: shrinking the chat…"}
+                            for m in session["messages"]:
+                                if m.get("role") == "tool" and isinstance(m.get("content"), str):
+                                    m["content"] = fit_tool_result(m["content"], limit // 2)
+                            await compact(self.models.base_url, session, limit)
+                            session.pop("ctx_msgs", None)
+                            yield {"type": "status", "text": ""}
+                            continue
                         yield {"type": "error", "text": f"Model server error {r.status_code}: {err[:500]}"}
                         return
                     # Stop ends the stream at once, even mid-prompt-reading; leaving this block
@@ -214,6 +249,7 @@ class Agent:
                                       "function": {"name": c["name"], "arguments": c["args"] or "{}"}}
                                      for k, c in sorted(calls.items())]
             session["messages"].append(msg)
+            session["ctx_msgs"] = len(session["messages"])   # ctx_used covers everything up to here
             if not stopped:
                 await self.models.save_prompt(key)  # no-op once these instructions are saved
             yield {"type": "turn_end"}
@@ -254,7 +290,8 @@ class Agent:
                                                 is_error=True)
                 yield {"type": "tool_end", "id": call["id"], "name": name, "ok": not result.is_error,
                        "text": result.text[:4000], "files": result.files}
-                session["messages"].append({"role": "tool", "tool_call_id": call["id"], "content": result.text})
+                session["messages"].append({"role": "tool", "tool_call_id": call["id"],
+                                            "content": fit_tool_result(result.text, limit)})
                 pending_images += result.images
             if pending_images:
                 if sees:
