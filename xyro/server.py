@@ -140,7 +140,7 @@ async def models():
     return {"default": CFG.default_model, "status": MODELS.status(), "workspace": str(CFG.workspace),
             "queued": len(RUNNER._queue), "gpu": gpu_name(),
             "models": [{"id": m.id, "display": m.display, "command": m.command, "role": m.role,
-                        "available": m.available(), "media": m.media, "ctx": MODELS.ctx_size(m.id, m),
+                        "available": m.available(), "media": m.media, "ctx": MODELS.ctx_size(m.id, m), "max_ctx": m.max_ctx,
                         "greeting": (personality.persona(CFG, m.id) or {}).get("first_words", ""),
                         "mood": ((personality.last_mood(CFG, m.id) or {}).get("mood", "") if moods else ""),
                         "vision": bool(m.vision and m.vision.is_file()), "kind": m.kind}
@@ -354,7 +354,7 @@ async def chat(request: Request):
             })
         async with RUNNER._queue_lock:
             pos = len(RUNNER._queue)
-        return {"queued": True, "position": pos}
+        return {"queued": True, "position": pos, "session": sid}
     try:
         q = RUNNER.start_chat(sid, message, model_id,
                               effort=body.get("effort", "medium"), plan_mode=body.get("plan_mode"),
