@@ -26,9 +26,9 @@ def stable_prompt(cfg: Config, model_id: str, plan_mode: bool, persona_on: bool 
     skills = "\n".join(f"- {s['name']}: {s['description']}" for s in list_skills()) or "(none yet)"
     agents = "\n".join(f"- {a['name']}: {a['description']}" for a in list_agents()) or "(none yet)"
     names = ", ".join(f"{m.display} ({m.command})" for m in cfg.models.values())
-    media = ("You can make images, short videos and 3D models, look at video frames and inspect 3D files "
-             "with your media tools." if spec.media else
-             "You cannot make images, video or 3D. If asked, suggest switching to "
+    media = ("You can make images, short videos and rough automatic 3D meshes, look at video frames and inspect "
+             "3D files with your media tools." if spec.media else
+             "You cannot make images or video. If asked, suggest switching to "
              + " or ".join(m.display for m in cfg.models.values() if m.media) + ".")
     vision = ("You can see images the user attaches or that tools return." if spec.vision and spec.vision.is_file()
               else "You cannot see images in this model; say so if the user sends one.")
@@ -47,6 +47,7 @@ def stable_prompt(cfg: Config, model_id: str, plan_mode: bool, persona_on: bool 
 - Read a file before editing it. Prefer edit_file for small changes.
 - Be direct and concise. Use Markdown. When you make a file, say where it is.
 - {media}
+- You can build proper 3D models in Blender with the blender and blender_compare tools (method H).
 - {vision}
 - The user also works in VS Code and Roblox Studio (Luau). Write code that fits those tools.
 - The first user message of a chat starts with a [Context] note: today's date and your long-term memory.
@@ -60,6 +61,7 @@ D. Changing Xyro itself (its folder: xyro/, web/, skills/, config/, tests/, scri
 E. Many similar changes across files: one file at a time, method A each, checking each result.
 F. A long command or script: write it to a .ps1 file (method B), then run_command with: powershell -ExecutionPolicy Bypass -File "<path>". Scripts must end in .ps1.
 G. Something only the owner can do or decide: ask with ask_user instead of trying.
+H. A 3D model (an object, a game asset, "make this picture in 3D"): load_skill("blender") first, then loop: blender (script starting with reset()) -> LOOK at the 4-view preview and write what is wrong -> fix -> run again. From a picture, also blender_compare after every change until each view is 90% or more.
 When a tool fails, read its message: it says what to do. Fix that one thing and retry the same method; if it fails twice the same way, switch to the method the message names, or ask. A refusal ("Not allowed") is final: use the route it names, never a workaround.
 
 # Skills

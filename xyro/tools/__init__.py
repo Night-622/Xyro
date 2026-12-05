@@ -1,7 +1,7 @@
 from .base import Tool, ToolContext, ToolResult
-from . import design, files, media, system
+from . import blender, design, files, media, system
 
-ALL_TOOLS: dict[str, Tool] = {t.name: t for t in files.TOOLS + system.TOOLS + media.TOOLS + design.TOOLS}
+ALL_TOOLS: dict[str, Tool] = {t.name: t for t in files.TOOLS + system.TOOLS + media.TOOLS + blender.TOOLS + design.TOOLS}
 DESIGN_ONLY = {"design_frame", "design_look"}     # only in chats started from the Design page
 
 
