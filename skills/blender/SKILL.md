@@ -111,6 +111,7 @@ All makers take `name` first and return the object. `at` = centre, `rot` = degre
 | `cut(a, b)` / `union(a, b)` / `intersect(a, b)` | Booleans (holes, windows, hollows, grooves); b is removed. |
 | `join([parts], name)` | One object from several (keeps colours). |
 | `color(part, "#hex", rough=0.5, metal=0)` | Paint: rough 0 = glossy, 1 = matte; metal 1 for metals. |
+| `make_round(part)` / `make_square(part)` | Swap a piece for a cylinder / box of the same size, colour and place. |
 | `move(part, at)` / `rotate(part, rot)` / `scale(part, s)` / `duplicate(part, name, at)` | Placing. |
 | `get(name)` / `parts()` / `delete(part)` / `size_of(part)` / `report()` | Finding and measuring. |
 | `ground()` / `save(path)` / `export(path)` | Stand it on z = 0 / save .blend / export .glb .gltf .fbx .obj .stl. |
@@ -165,9 +166,14 @@ All makers take `name` first and return the object. `at` = centre, `rot` = degre
   - Flat things (signs, keys, logos, blades): the outline made solid, other colours as raised pieces.
   - Give the side picture whenever you have one (`side=`): it decides round vs carved for you and is
     nearly always more accurate.
-  - It usually scores 90-99% at once. **Then don't add parts the picture already shows**: from_picture made
-    them. Only fix what is still wrong: replace a piece with a better shape (`delete("sign_1")`, then a
-    `cylinder` pole), add what the picture hides, or correct colours.
+  - It usually scores 90-99% at once. **Then refine it, never rebuild it from scratch.** Keep the
+    from_picture line and add fixes BELOW it, one or two per run:
+    - `make_square("trophy_0")`: a piece that should be a box (a square base); `make_round("stool_0")`: a
+      piece that should be round (a seat, a tube); same size, colour and place.
+    - `delete("sign_1")` then your own better part; `color("cone_2", "#f2f2f2")` for a wrong colour.
+    - Don't add parts the picture already shows: from_picture made them.
+  - Each run keeps the best-scoring script (`3d/<name>-best.py`). If a change makes the score clearly
+    worse, the tool says so: go back to that script and try a smaller change.
   - With only a front picture, a side part with no hole (a nozzle) can't be told from a round rim: check
     the TOP and 3/4 tiles. A `side=` picture fixes this.
   - Force the choice with `kind="round"` or `kind="flat"`.

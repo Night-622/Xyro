@@ -52,8 +52,8 @@ def test_build_preview_and_a_failed_script_keeps_the_last_good_file(tmp_path):
     assert blend.is_file() and "crate: size (0.5, 0.5, 0.5)" in r.text and asked == []
     assert len(r.images) == 1 and Image.open(r.images[0]).size == (1024, 1024)
     before = blend.stat().st_mtime_ns
-    bad = asyncio.run(blender(ctx, "reset()\nbox('a', (1, 1, 1))\nsphere('b', r=0.5, wobble=3)", file="3d/crate"))
-    assert bad.is_error and "Line 3" in bad.text and "wobble" in bad.text
+    bad = asyncio.run(blender(ctx, "reset()\nbox('a', (1, 1, 1))\nspher('b', r=0.5)", file="3d/crate"))
+    assert bad.is_error and "Line 3" in bad.text and "spher" in bad.text
     assert blend.stat().st_mtime_ns == before
 
 
@@ -176,3 +176,16 @@ def test_two_pictures_of_an_open_frame_give_a_carved_coloured_model(tmp_path):
     assert len(scores) == 2 and min(scores) >= 90, r.text
     colours = {line.split(", ")[-1] for line in r.text.splitlines() if line.startswith("- chair")}
     assert len(colours) >= 2                       # wood and the blue cushion
+
+
+@needs_blender
+def test_refining_keeps_the_best_script_and_shapes_can_be_swapped(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    _picture(ctx.workspace / "tall.png", 0.5, 1.0)
+    good = asyncio.run(blender(ctx, "reset()\nbox('b', (0.5, 0.3, 1.0), at=(0, 0, 0.5))", file="3d/k",
+                               compare=["tall.png front"], preview=False))
+    assert "Best so far" in good.text and (ctx.workspace / "3d" / "k-best.py").is_file()
+    worse = asyncio.run(blender(ctx, "reset()\nbox('b', (1.0, 0.3, 1.0), at=(0, 0, 0.5), smooth=True)\n"
+                                     "make_round('b')", preview=False))
+    assert not worse.is_error and "WORSE" in worse.text and "k-best.py" in worse.text
+    assert "has no option smooth" in worse.text and "b: size (0.65, 0.65, 1.0)" in worse.text, worse.text

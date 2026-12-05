@@ -303,6 +303,9 @@ async def blender(ctx: ToolContext, script: str = "", file: str = "", script_fil
                 images.append(job_c["out"])
     if scores:
         parts.append(COMPARE_TAIL)
+        best = _keep_best(ctx, blend, script, min(scores))
+        if best:
+            parts.append(best)
         stuck = _stuck_note(ctx, blend, refs, result.get("compares") or [], min(scores))
         if stuck:
             parts.append(stuck)
@@ -310,6 +313,28 @@ async def blender(ctx: ToolContext, script: str = "", file: str = "", script_fil
             parts.append("Every view is at 90% or more. Check colours and separate parts against the picture; "
                          "if they are right too, you're done.")
     return ToolResult("\n\n".join(p for p in parts if p), files=[str(blend)], images=images)
+
+
+def _keep_best(ctx: ToolContext, blend: Path, script: str, score: float) -> str:
+    """Remember the best-scoring script for this model; say so when a run makes things clearly worse."""
+    if not isinstance(ctx.session, dict):
+        return ""
+    best = ctx.session.setdefault("blender_best", {}).get(str(blend))
+    keep = blend.with_name(f"{blend.stem}-best.py")
+    try:
+        shown = keep.resolve().relative_to(ctx.workspace.resolve()).as_posix()
+    except ValueError:
+        shown = str(keep)
+    if best is None or score > best:
+        ctx.session["blender_best"][str(blend)] = score
+        keep.write_text(script, encoding="utf-8")
+        return f"Best so far ({round(score * 100)}%): this script is kept as {shown}."
+    if score < best - 0.05:
+        return (f"WORSE: this run scored {round(score * 100)}%, your best was {round(best * 100)}% (its script is "
+                f"kept as {shown}). Go back to it: blender(script_file=\"{shown}\"), then change ONE thing at a "
+                "time (make_round(part), make_square(part), or one part's numbers) and keep a change only if the "
+                "score holds.")
+    return ""
 
 
 def _stuck_note(ctx: ToolContext, blend: Path, refs, compares, score: float) -> str:

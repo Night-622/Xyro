@@ -682,7 +682,7 @@ def from_picture(name: str, image: str, height: float = 1.0, kind: str = "auto",
     gap = [rf is not None and ro is not None and rf - ro > 2 for rf, ro in zip(r_full, r_open)]
     strokes = [b - a for i, y in enumerate(range(y0, y1)) if gap[i]
                for a, b in _runs(m[y]) if not (a <= cx < b)]
-    reach = int(np.median(strokes)) + 2 if strokes else 0
+    reach = 2 * int(np.median(strokes)) + 3 if strokes else 0      # a handle joins over about 2 strokes
     zone = [any(gap[max(0, i - reach):i + reach + 1]) for i in range(n)]
     est = np.array([np.nan if r is None else r for r in r_full], dtype=float)
     for i in range(n):
@@ -703,6 +703,13 @@ def from_picture(name: str, image: str, height: float = 1.0, kind: str = "auto",
     if good.any() and (~good).any():
         idx = np.arange(n)
         fill_in = np.interp(idx, idx[good], est[good])
+        gi = idx[good]
+        for i in idx[~good]:                          # past the last known row: carry the slope on, not flat
+            side_ = gi[gi < i] if i > gi.max() else gi[gi > i] if i < gi.min() else None
+            if side_ is not None and len(side_) >= 3:
+                near = side_[-8:] if i > gi.max() else side_[:8]
+                a_, b_ = np.polyfit(near, est[near], 1)
+                fill_in[i] = max(0.0, a_ * i + b_)
         est = np.where(good | np.array(zone), np.where(good, est, fill_in), est)
     body = np.zeros_like(filled)
     radius, cols = [], []
@@ -717,11 +724,17 @@ def from_picture(name: str, image: str, height: float = 1.0, kind: str = "auto",
         inner = slice(int(cx - 0.35 * r), int(cx + 0.35 * r) + 1)
         cols.append(np.median(rgb[y, inner], axis=0))
     groups = _colour_groups(cols, max(2, (y1 - y0) // 40))
+    rad = np.array(radius)
+    smooth_r = rad.copy()                             # pixel noise makes ridges: median of 5 rows, steps kept
+    for i in range(len(rad)):
+        win = rad[max(0, i - 2):i + 3]
+        smooth_r[i] = float(np.median(win[win > 0])) if (win > 0).any() and rad[i] > 0 else 0.0
     for k, (g0, g1, col) in enumerate(groups):
-        prof = [(radius[i], (i + 0.5) * s) for i in range(g0, g1)]
-        prof = [(0.0, g0 * s)] + [(prof[0][0], g0 * s)] + prof + [(prof[-1][0], g1 * s), (0.0, g1 * s)]
-        step = max(1, len(prof) // 60)
-        prof = prof[:2] + prof[2:-2:step] + prof[-2:]
+        chain = np.array([(smooth_r[i], (i + 0.5) * s) for i in range(g0, g1)])
+        if len(chain) > 2:
+            chain = chain[_rdp(chain, 0.6 * s)]       # straight where the picture is straight
+        prof = [(float(r), float(z)) for r, z in chain]
+        prof = [(0.0, g0 * s), (prof[0][0], g0 * s)] + prof + [(prof[-1][0], g1 * s), (0.0, g1 * s)]
         made.append(lathe(f"{name}_{k}" if len(groups) > 1 else name, prof, color=_hex(col)))
     # side parts: what the spun body doesn't cover
     grown = body | _shift(body, 0, 1) | _shift(body, 0, -1) | _shift(body, 0, 2) | _shift(body, 0, -2)
@@ -1477,8 +1490,52 @@ def _forgiving(fn):
         for wrong, right in _ALIASES.items():
             if wrong in kw and wrong not in params and right in params and right not in kw:
                 kw[right] = kw.pop(wrong)
+        extra = [k for k in kw if k not in params]
+        for k in extra:                                # a wrong option shouldn't cost a whole run
+            kw.pop(k)
+        if extra:
+            print(f"Note: {fn.__name__}() has no option {', '.join(extra)} (ignored). "
+                  f"Its options: {', '.join(p for p in params if p != 'name')}.")
         return fn(*args, **kw)
     return wrapper
+
+
+def make_round(part, axis: str | None = None):
+    """Swap a part for a cylinder of the same size, colour and place (a square seat that should be round,
+    a flat bar that should be a tube). axis: the cylinder's direction; default = the part's longest side
+    when it is a bar, else upright."""
+    obj = _obj(part)
+    lo, hi = _bounds([obj])
+    size, mid = hi - lo, (lo + hi) / 2
+    if axis is None:
+        longest = max(range(3), key=lambda i: size[i])
+        axis = "xyz"[longest] if size[longest] > 1.8 * sorted(size)[1] else "z"
+    i = "xyz".index(axis)
+    other = [size[j] for j in range(3) if j != i]
+    mats = list(obj.data.materials)
+    name = obj.name
+    delete(obj)
+    new = cylinder(name, r=sum(other) / 4, h=size[i], at=tuple(mid),
+                   rot={"x": (0, 90, 0), "y": (90, 0, 0), "z": (0, 0, 0)}[axis])
+    for m_ in mats:
+        new.data.materials.append(m_)
+    return new
+
+
+def make_square(part):
+    """Swap a part for a box of the same size, colour and place (a round base that should be square)."""
+    obj = _obj(part)
+    lo, hi = _bounds([obj])
+    mats = list(obj.data.materials)
+    name = obj.name
+    delete(obj)
+    new = box(name, tuple(hi - lo), at=tuple((lo + hi) / 2), bevel=0.01 * min(hi - lo))
+    for m_ in mats:
+        new.data.materials.append(m_)
+    return new
+
+
+__all__ += ["make_round", "make_square"]
 
 
 for _n in ("box", "cylinder", "cone", "sphere", "torus", "lathe", "extrude", "tube", "hull_from_views", "from_picture",
