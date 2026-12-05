@@ -189,3 +189,14 @@ def test_refining_keeps_the_best_script_and_shapes_can_be_swapped(tmp_path):
                                      "make_round('b')", preview=False))
     assert not worse.is_error and "WORSE" in worse.text and "k-best.py" in worse.text
     assert "has no option smooth" in worse.text and "b: size (0.65, 0.65, 1.0)" in worse.text, worse.text
+
+
+@needs_blender
+def test_the_quick_card_comes_with_the_first_run_and_with_raw_bpy(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    first = asyncio.run(blender(ctx, "reset()\nbox('a', at=(cos(0), 0, 0))", file="3d/q", preview=False))
+    assert not first.is_error and "xb QUICK CARD" in first.text
+    second = asyncio.run(blender(ctx, "reset()\nbox('a')", preview=False))
+    assert "QUICK CARD" not in second.text
+    raw = asyncio.run(blender(ctx, "reset()\nbpy.ops.mesh.primitive_cylinder_r(radius=1)", preview=False))
+    assert raw.is_error and "QUICK CARD" in raw.text

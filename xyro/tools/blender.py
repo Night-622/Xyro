@@ -100,6 +100,7 @@ ok = True
 if job.get("code") is not None:
     g = {{"__name__": "__xyro_script__", "xb": xb}}      # xb.box(...) works too
     exec("from xb import *", g)
+    exec("from math import sin, cos, tan, atan2, pi, sqrt, radians, degrees", g)
     try:
         exec(compile(job["code"], "<your script>", "exec"), g)
     except Exception as e:
@@ -203,6 +204,16 @@ def _as_list(value) -> list:
     return list(value or [])
 
 
+QUICK_CARD = """xb QUICK CARD (already loaded: no imports, and don't use bpy.ops / bpy.data directly):
+- From a picture (best start): reset(); from_picture("model", "pic.png", height=H, side="pic-right.png")
+- Shapes: box(name, size=(x,y,z), at=(x,y,z), bevel=0.01, color="#hex") | cylinder(name, r, h, at, rot=(90,0,0))
+  sphere(name, r, at, scale=(1,1,1)) | cone(name, r1, r2, h, at) | torus(name, R, r, at, rot)
+  lathe(name, [(radius, z), ...]) | extrude(name, [(u, v), ...], depth) | tube(name, [(x,y,z), ...], r)
+- Placing: stack(["base", "body", "top"]) | on_top(part, below) | fit(height=H) | ground()
+- Fixing: make_round(part) | make_square(part) | delete(part) | color(part, "#hex") | cut(a, b)
+- Full guide and examples: load_skill("blender")."""
+
+
 def _parse_refs(ctx: ToolContext, compare) -> tuple[list[tuple[Path, str]], str]:
     """["pics/cup.png front", ...] -> [(path, view)]; an error message instead when something is off."""
     compare = _as_list(compare)
@@ -277,13 +288,20 @@ async def blender(ctx: ToolContext, script: str = "", file: str = "", script_fil
            "compares": [{"reference": str(r), "view": v,
                          "out": str(shot.parent / f"{blend.stem}-vs-{v}-{stamp}.png")} for r, v in refs]}
     result, printed, err = await _run_blender(ctx, job, blend, "running your script")
+    first = isinstance(ctx.session, dict) and not ctx.session.get("blender_card")
+    raw_bpy = bool(re.search(r"\bbpy\.(ops|data)\b", script))
+    if isinstance(ctx.session, dict):
+        ctx.session["blender_card"] = True
     if err:
         more = f"\nPrinted:\n{printed}" if printed else ""
+        card = "\n\n" + QUICK_CARD if (first or raw_bpy) else ""
         return ToolResult(f"The script failed, nothing was saved (the last good version of {blend.name} is "
-                          f"unchanged).\n{err}{more}\nFix that line and run again.", is_error=True)
+                          f"unchanged).\n{err}{more}\nFix that line and run again.{card}", is_error=True)
     if isinstance(ctx.session, dict):
         ctx.session["blender_file"] = str(blend)      # later calls without file= keep building this one
     parts = [f"Saved {blend}", result.get("report", "")]
+    if first or raw_bpy:
+        parts.append(QUICK_CARD)
     if printed:
         parts.append("Printed:\n" + printed)
     images = []
