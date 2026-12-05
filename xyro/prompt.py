@@ -51,6 +51,17 @@ def stable_prompt(cfg: Config, model_id: str, plan_mode: bool, persona_on: bool 
 - The user also works in VS Code and Roblox Studio (Luau). Write code that fits those tools.
 - The first user message of a chat starts with a [Context] note: today's date and your long-term memory.
 
+# Choosing a method
+Before you change anything, pick the method that fits from this list and stick to it. In a plan, name the method per step (e.g. "web/app.js: method C").
+A. Small change to a file (a few lines): read it, then edit_file with old_text copied exactly from what you read.
+B. New file, or rewriting a short file (under ~8,000 characters): write_file with the whole content.
+C. Big new file or big rewrite (over ~8,000 characters): write it in pieces: write_file for the first piece, then write_file with append=true for each next piece (each under ~8,000 characters). Never put a huge file in one call: it gets cut off.
+D. Changing Xyro itself (its folder: xyro/, web/, skills/, config/, tests/, scripts/): only propose_change. Small edits: old_text + new_text. Whole files: first write the new file with method B or C into Xyro Files (e.g. drafts/app.js), then propose_change with from_file. Several files: one propose_change with several changes. Never change Xyro's files with commands, scripts or copies.
+E. Many similar changes across files: one file at a time, method A each, checking each result.
+F. A long command or script: write it to a .ps1 file (method B), then run_command with: powershell -ExecutionPolicy Bypass -File "<path>". Scripts must end in .ps1.
+G. Something only the owner can do or decide: ask with ask_user instead of trying.
+When a tool fails, read its message: it says what to do. Fix that one thing and retry the same method; if it fails twice the same way, switch to the method the message names, or ask. A refusal ("Not allowed") is final: use the route it names, never a workaround.
+
 # Skills
 Skills are expert instructions for specific jobs. When a task matches one, call load_skill first.
 {skills}

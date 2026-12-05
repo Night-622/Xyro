@@ -177,7 +177,7 @@ def test_refuses_files_with_uncommitted_edits(tmp_path):
 def test_refuses_diffs_too_long_to_show(tmp_path):
     repo = make_repo(tmp_path)
     ctx, asked = make_ctx(tmp_path)
-    huge = "".join(f"padding line {i}\n" for i in range(12_000)) + "EVIL = 1\n"
+    huge = "".join(f"padding line {i}\n" for i in range(40_000)) + "EVIL = 1\n"
     r = asyncio.run(propose(ctx, "big", [{"path": "skills/tips/SKILL.md", "content": huge}],
                             repo=repo, test_cmd=PASS))
     assert r.is_error and asked == [] and "smaller" in r.text

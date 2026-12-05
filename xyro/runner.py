@@ -91,6 +91,7 @@ class Runner:
         self.approval_timeout = 600.0                  # seconds an API chat waits for the owner
         self._queue: list[dict] = []                   # global message queue: [{sid, message, model, ...}]
         self._queue_lock = asyncio.Lock()              # protects _queue
+        self._queue_running = False                    # the loop that starts queued messages is running
 
     # --- chats on disk -------------------------------------------------------
     def _other_case(self, sid: str) -> bool:
@@ -343,26 +344,29 @@ class Runner:
         return queue
 
     async def _process_queue(self) -> None:
-        """After a chat finishes, check the queue and start the next message."""
+        """Start queued messages one by one, each once no chat is running. Only one of these loops runs."""
+        if self._queue_running:
+            return
+        self._queue_running = True
+        try:
+            await self._queue_loop()
+        finally:
+            self._queue_running = False
+
+    async def _queue_loop(self) -> None:
         while True:
-            item = None
-            async with self._queue_lock:
-                # Look for /urgent first, then normal
-                for i, q in enumerate(self._queue):
-                    if q.get("urgent"):
-                        item = self._queue.pop(i)
-                        break
-                if item is None and self._queue:
-                    item = self._queue.pop(0)
-            if item is None:
-                break
-            # Check no other chat is running
-            if self.active:
-                # Put it back and wait
-                async with self._queue_lock:
-                    self._queue.insert(0 if item.get("urgent") else 0, item)
+            if self.active:                      # wait for the running chat to finish
+                if not self._queue:
+                    return
                 await asyncio.sleep(0.5)
                 continue
+            async with self._queue_lock:         # /urgent first, then oldest first
+                item = next((q for q in self._queue if q.get("urgent")), None) or \
+                    (self._queue[0] if self._queue else None)
+                if item is not None:
+                    self._queue.remove(item)
+            if item is None:
+                return
             # Start the queued message
             sid = item["sid"]
             model_id = item.get("model", self.cfg.default_model)

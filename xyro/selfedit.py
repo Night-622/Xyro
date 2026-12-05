@@ -22,7 +22,7 @@ from .tools.base import ToolContext, ToolResult
 
 ALLOWED_DIRS = ("xyro", "web", "skills", "config", "scripts", "tests")
 PROTECTED_FILES = {"xyro/selfedit.py", "xyro/tools/base.py"}   # compared in lower case (NTFS ignores case)
-MAX_DIFF = 60_000  # characters: a bigger change can't be shown in full on the approval card
+MAX_DIFF = 400_000  # characters: the approval card scrolls; past this the owner can't really review it
 BLOCK_START, BLOCK_END = "# --- approvals (protected) ---", "# --- end approvals ---"
 PREFIX = "Xyro self-edit: "
 
@@ -85,6 +85,14 @@ def _new_contents(repo: Path, changes: list[dict]) -> tuple[dict[str, tuple[str 
             return {}, f"{rel}: resolves outside Xyro's folder"
         f = repo / rel
         old = out[rel][1] if rel in out else _read(f)
+        if "content" not in ch and "old_text" not in ch and "new_text" in ch:
+            # "new_text" alone: the whole new file, if that's clearly what it is (a new file, or about as
+            # long as the old one). A short snippet alone is ambiguous: say what's missing instead.
+            if old is None or len(str(ch["new_text"])) >= len(old) // 2:
+                ch = {**ch, "content": ch["new_text"]}
+            else:
+                return {}, (f"{rel}: new_text without old_text. To replace part of the file give old_text (the "
+                            "exact text to replace) too; to replace the whole file use content or from_file.")
         if "content" in ch:
             new = str(ch["content"])
         elif "old_text" in ch:
@@ -99,12 +107,35 @@ def _new_contents(repo: Path, changes: list[dict]) -> tuple[dict[str, tuple[str 
                 return {}, f"{rel}: old_text must match exactly once (found {n}). Read the file again."
             new = old.replace(find, repl, 1)
         else:
-            return {}, f"{rel}: give either content, or old_text and new_text."
+            got = ", ".join(sorted(k for k in ch if k != "path")) or "nothing"
+            return {}, (f"{rel}: give content (whole file), from_file (a draft file you wrote), or old_text and "
+                        f"new_text (got: {got}).")
         first_old = out[rel][0] if rel in out else old
         reason = check_change(rel, first_old, new)
         if reason:
             return {}, reason
         out[rel] = (first_old, new)
+    return out, None
+
+
+def _drafts_read(ctx: ToolContext, changes: list[dict]) -> tuple[list[dict], str | None]:
+    """from_file: the new file was written as a draft (in Xyro Files, maybe in pieces); use its text as content.
+    This is how big rewrites get in without one huge tool call that can be cut off."""
+    out = []
+    for ch in changes:
+        if ch.get("from_file") and "content" not in ch:
+            try:
+                p = ctx.resolve(str(ch["from_file"]))
+                ctx.check_read(p)
+                ch = {**ch, "content": p.read_bytes().decode("utf-8")}
+            except FileNotFoundError:
+                return [], f"from_file {ch['from_file']}: no such file. Write the draft first with write_file."
+            except UnicodeDecodeError:
+                return [], f"from_file {ch['from_file']}: not UTF-8 text."
+            except Exception as e:
+                return [], f"from_file {ch['from_file']}: {e}"
+            ch.pop("from_file", None)
+        out.append(ch)
     return out, None
 
 
@@ -121,6 +152,12 @@ async def propose(ctx: ToolContext, summary: str, changes: list[dict], repo: Pat
                   test_cmd: list[str] | None = None) -> ToolResult:
     if not changes:
         return ToolResult("No changes given.", is_error=True)
+    if not isinstance(changes, list) or not all(isinstance(c, dict) for c in changes):
+        return ToolResult("changes must be a list of objects like {\"path\": ..., \"old_text\": ..., "
+                          "\"new_text\": ...}.", is_error=True)
+    changes, err = _drafts_read(ctx, changes)
+    if err:
+        return ToolResult(f"Not proposed: {err}", is_error=True)
     files, err = _new_contents(repo, changes)
     if err:
         return ToolResult(f"Not proposed: {err}", is_error=True)

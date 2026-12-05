@@ -25,13 +25,52 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Xyro/0.1"}
 
 
 # --- commands ----------------------------------------------------------------
+LONG_COMMAND = 8_000      # characters: longer commands run from a script file (Windows caps a command line at 32K)
+# Commands that only look at Xyro's folder, test it or commit/push what's already changed. Anything else that
+# points into Xyro's folder could change Xyro itself, so it asks like a self-edit (plans don't cover it unless
+# they name **Xyro itself**).
+SAFE_IN_XYRO = re.compile(
+    r"^\s*(&\s*)?(cd|set-location|sl|pushd|popd|echo|write-output|write-host|get-content|gc|cat|type|dir|ls|"
+    r"get-childitem|gci|get-item|test-path|select-string|sls|rg|findstr|select-object|select|sort-object|sort|"
+    r"where-object|where|format-table|format-list|out-string|measure-object|measure|"
+    r"git\s+(status|log|diff|show|branch|rev-parse|fetch|remote|ls-files|blame|grep|add|commit|push|tag)|"
+    r"pytest|py(thon)?(\.exe)?\s+-m\s+pytest|node(\.exe)?\s+--test|node(\.exe)?\s+scripts[\\/]ui_check\.mjs|"
+    r"npm\s+(test|run\s+test))\b", re.I)
+
+
+def changes_xyro(command: str, workdir: Path) -> bool:
+    """Does this command point into Xyro's own folder with something that isn't just looking or testing?"""
+    root = str(ROOT).lower()
+    low = command.lower().replace("/", "\\")
+    try:
+        inside = Path(workdir).resolve().is_relative_to(ROOT.resolve())
+    except OSError:
+        inside = False
+    if not inside and root not in low:
+        return False
+    parts = [p for p in re.split(r"\|\||&&|[;\n|]", command) if p.strip()]
+    return any(not SAFE_IN_XYRO.match(p) for p in parts)
+
+
+def powershell_args(command: str) -> tuple[list[str], Path | None]:
+    """How to run a command: inline, or (when it's very long) from a temporary .ps1 file."""
+    base = ["powershell.exe", "-NoProfile", "-NonInteractive"]
+    if len(command) <= LONG_COMMAND:
+        return base + ["-Command", command], None
+    import tempfile
+    script = Path(tempfile.gettempdir()) / f"xyro-cmd-{uuid.uuid4().hex[:8]}.ps1"
+    script.write_text(command, encoding="utf-8-sig")       # the BOM makes PowerShell 5 read it as UTF-8
+    return base + ["-ExecutionPolicy", "Bypass", "-File", str(script)], script
+
+
 class Job:
     """A command running in the background; a thread collects its output."""
 
     def __init__(self, command: str, workdir: Path):
         self.command, self.output, self.read_upto = command, [], 0
+        args, self.script = powershell_args(command)
         self.proc = subprocess.Popen(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+            args,
             cwd=str(workdir), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
         self.thread = threading.Thread(target=self._read, daemon=True)
@@ -81,16 +120,30 @@ async def run_command(ctx: ToolContext, command: str, cwd: str = "", timeout_sec
                       background: bool = False) -> ToolResult:
     workdir = ctx.resolve(cwd) if cwd else ctx.workspace
     how = "in the background" if background else ""
-    if not await ctx.approve(f"Run a command {how}".strip(), f"{command}\n\n(in {workdir})", "command", workdir):
+    if changes_xyro(command, workdir):
+        if not await ctx.approve(f"Run a command that may change Xyro itself {how}".strip(),
+                                 f"{command}\n\n(in {workdir})", "self_edit", ROOT):
+            return ToolResult("Not run: this command points into Xyro's own folder, and the user didn't approve "
+                              "it. Change Xyro with propose_change instead (from_file for whole files).",
+                              is_error=True)
+    elif not await ctx.approve(f"Run a command {how}".strip(), f"{command}\n\n(in {workdir})", "command", workdir):
         return ToolResult("The user declined to run this command.", is_error=True)
     if background:
         job_id = uuid.uuid4().hex[:6]
         JOBS[job_id] = Job(command, workdir)
         return ToolResult(f"Started job {job_id}. Check it with command_output, stop it with stop_command.")
 
+    args, script = powershell_args(command)
+    try:
+        return await _run_now(ctx, args, workdir, timeout_seconds)
+    finally:
+        if script:
+            script.unlink(missing_ok=True)
+
+
+async def _run_now(ctx: ToolContext, args: list[str], workdir: Path, timeout_seconds: int) -> ToolResult:
     proc = await asyncio.create_subprocess_exec(
-        "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command,
-        cwd=str(workdir), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        *args, cwd=str(workdir), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         creationflags=subprocess.CREATE_NO_WINDOW)
     got: dict = {}
 
@@ -431,11 +484,15 @@ TOOLS = [
                 why=s("what made you feel this way, briefly")), feel, read_only=True),
     Tool("propose_change", "Propose an improvement to Xyro itself (its code in xyro/ or web/, skills/, config/, "
          "scripts/, tests/). The user sees the exact diff and must approve; then the tests run and it's committed "
-         "to git, or undone if tests fail. Read the files first. Approval rules can't be changed.",
+         "to git, or undone if tests fail. Read the files first. Approval rules can't be changed. Each change "
+         "is ONE of: old_text + new_text (a small edit), content (a whole small file), or from_file (a whole "
+         "big file you first wrote as a draft in Xyro Files, in pieces with write_file append=true).",
          params(["summary", "changes"], summary=s("one line: what this improves"),
                 changes={"type": "array", "items": {"type": "object", "properties": {
                     "path": {"type": "string", "description": "path inside Xyro's folder, e.g. xyro/agent.py"},
                     "content": {"type": "string", "description": "the whole new file (for new or small files)"},
+                    "from_file": {"type": "string", "description": "a draft file holding the whole new file, "
+                                  "e.g. drafts/app.js in Xyro Files (for big rewrites)"},
                     "old_text": {"type": "string", "description": "exact text to replace (must match once)"},
                     "new_text": {"type": "string", "description": "replacement text"}},
                     "required": ["path"]}}),

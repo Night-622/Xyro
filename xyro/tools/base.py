@@ -78,7 +78,10 @@ class ToolContext:
         """Places the file tools must never change: Xyro itself, and its private data."""
         if _inside(path, ROOT):
             return ("That's Xyro's own folder. Changes to Xyro go through propose_change, so the user "
-                    "can review the exact diff and the tests run.")
+                    "can review the exact diff and the tests run. Small change: propose_change with old_text and "
+                    "new_text. Whole file or big rewrite: write the new file into Xyro Files first (e.g. "
+                    "drafts/app.js, in pieces with write_file append=true if it's long), then propose_change with "
+                    "from_file. Don't try to get around this with commands or scripts.")
         if _inside(path, self.workspace / ".xyro"):
             return ("That's Xyro's private data folder (chats, memory, undo history, caches); "
                     "tools can't change it.")

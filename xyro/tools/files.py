@@ -42,13 +42,18 @@ async def read_file(ctx: ToolContext, path: str, offset: int = 1, limit: int = 2
     return ToolResult(out + more if out else "(empty file)")
 
 
-async def write_file(ctx: ToolContext, path: str, content: str) -> ToolResult:
+async def write_file(ctx: ToolContext, path: str, content: str, append: bool = False) -> ToolResult:
     p = ctx.resolve(path)
     if not await ctx.allow_write(p, "Write file"):
         return ToolResult("The user declined this write.", is_error=True)
     await ctx.save_checkpoint(p)
     existed = p.exists()
     p.parent.mkdir(parents=True, exist_ok=True)
+    if append and existed:              # a long file written in pieces: each call adds the next piece
+        with open(p, "a", encoding="utf-8", newline="") as f:
+            f.write(content)
+        return ToolResult(f"Added {len(content):,} characters to {p} (now {p.stat().st_size:,} bytes).",
+                          files=[str(p)])
     p.write_text(content, encoding="utf-8", newline="")
     return ToolResult(f"{'Overwrote' if existed else 'Created'} {p} ({len(content):,} characters).", files=[str(p)])
 
@@ -247,7 +252,11 @@ TOOLS = [
          read_file, read_only=True),
     Tool("write_file", "Create or overwrite a text file of any type (code, docs, csv, html, lua, json...). "
          "Parent folders are created. Writing outside Xyro Files asks the user.",
-         params(["path", "content"], path=s("file path"), content=s("full file contents")), write_file),
+         params(["path", "content"], path=s("file path"),
+                content=s("full file contents (or the next piece, with append)"),
+                append=b("add content to the end of the file instead of replacing it: for long files, write "
+                         "the first piece normally, then the rest with append=true, each under ~8,000 "
+                         "characters")), write_file),
     Tool("write_binary", "Write a binary file from base64 data.",
          params(["path", "base64_data"], path=s("file path"), base64_data=s("base64 bytes")), write_binary),
     Tool("edit_file", "Replace exact text in a file. old_text must match exactly once unless replace_all.",

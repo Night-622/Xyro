@@ -23,6 +23,19 @@ from .agents import model_id as model_id_for
 from .prompt import build_messages, chat_context, system_prompt
 
 MAX_STEPS = 60
+
+
+def streak_note(fails: int) -> str:
+    """After several failed tool calls in a row, make the model stop and choose a method instead of
+    trying one workaround after another."""
+    if fails == 3:
+        return ("\n\n[Xyro: 3 tool calls in a row failed. Stop guessing. Re-read the error messages: they say "
+                "what to do. Pick ONE method from \"Choosing a method\" in your instructions, say in one line "
+                "which one and why, then follow it. Never work around a refusal with another tool or a script.]")
+    if fails >= 5 and fails % 5 == 0:
+        return (f"\n\n[Xyro: {fails} tool calls in a row failed. Don't try again on your own: tell the owner "
+                "plainly what failed and what you'd need, and wait for them.]")
+    return ""
 CHARS_PER_TOKEN = 3          # a cautious guess (code and paths often tokenize at ~3 characters)
 
 
@@ -169,6 +182,7 @@ class Agent:
             return
 
         shrunk_for_overflow = False
+        fails = 0                                  # tool calls that failed in a row
         for step in range(MAX_STEPS):
             if session.get("stop"):
                 yield {"type": "status", "text": "Stopped."}
@@ -297,8 +311,9 @@ class Agent:
                     args, result = {}, ToolResult(
                         f"Your {name} call was cut off before it finished (your reply ran out of room after "
                         f"{cut_off[call['id']]:,} characters), so nothing was done. Send big content in parts: "
-                        "design_frame with part and parts (e.g. part 1 of 3), or several smaller files, and keep "
-                        "each part under about 8,000 characters.", is_error=True)
+                        "design_frame with part and parts (e.g. part 1 of 3), write_file with append=true for "
+                        "each next piece of a file, and keep each part under about 8,000 characters.",
+                        is_error=True)
                 else:
                     try:
                         args = json.loads(call["function"]["arguments"] or "{}")
@@ -328,8 +343,9 @@ class Agent:
                                                 is_error=True)
                 yield {"type": "tool_end", "id": call["id"], "name": name, "ok": not result.is_error,
                        "text": result.text[:4000], "files": result.files}
+                fails = fails + 1 if result.is_error else 0
                 session["messages"].append({"role": "tool", "tool_call_id": call["id"],
-                                            "content": fit_tool_result(result.text, limit)})
+                                            "content": fit_tool_result(result.text, limit) + streak_note(fails)})
                 pending_images += result.images
             if pending_images:
                 if sees:

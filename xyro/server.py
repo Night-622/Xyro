@@ -136,12 +136,31 @@ async def index():
 
 @app.get("/api/models")
 async def models():
+    moods = personality.enabled(CFG)
     return {"default": CFG.default_model, "status": MODELS.status(), "workspace": str(CFG.workspace),
+            "queued": len(RUNNER._queue), "gpu": gpu_name(),
             "models": [{"id": m.id, "display": m.display, "command": m.command, "role": m.role,
-                        "available": m.available(), "media": m.media,
+                        "available": m.available(), "media": m.media, "ctx": MODELS.ctx_size(m.id, m),
                         "greeting": (personality.persona(CFG, m.id) or {}).get("first_words", ""),
+                        "mood": ((personality.last_mood(CFG, m.id) or {}).get("mood", "") if moods else ""),
                         "vision": bool(m.vision and m.vision.is_file()), "kind": m.kind}
                        for m in CFG.models.values()]}
+
+
+_GPU: list[str] = []
+
+
+def gpu_name() -> str:
+    """The graphics card's name, for the status line (asked once)."""
+    if not _GPU:
+        try:
+            out = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
+                                 text=True, timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            _GPU.append(out.stdout.strip().splitlines()[0].replace("NVIDIA GeForce ", "") if out.returncode == 0
+                        and out.stdout.strip() else "")
+        except (OSError, subprocess.SubprocessError, IndexError):
+            _GPU.append("")
+    return _GPU[0]
 
 
 @app.get("/api/telegram")
@@ -289,7 +308,8 @@ async def get_session(sid: str, request: Request):
     check(request)
     s = session(sid)
     return {"id": sid, "title": s["title"], "ui": s.get("ui", []), "todos": s.get("todos", []),
-            "plan_mode": s.get("plan_mode", False)}
+            "plan_mode": s.get("plan_mode", False), "ctx_used": int(s.get("ctx_used") or 0),
+            "running": sid in RUNNER.active}
 
 
 @app.delete("/api/session/{sid}")
