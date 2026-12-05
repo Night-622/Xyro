@@ -49,6 +49,8 @@ def run_chat(tok, model, task, ws, minutes):
         shutil.copy(FIX / f"{task}-{v}.png", dst)
         pics.append((v, dst))
     blend = f"3d/eval/{model}-{task}.blend"
+    for old in (ws / blend, ws / (blend + "1")):          # never score a file left from an earlier run
+        old.unlink(missing_ok=True)
     pic_list = "; ".join(f"blender-eval/{p.name} ({v} view)" for v, p in pics)
     msg = (f"Build this object as a proper 3D model in Blender, from the reference picture(s): {pic_list}. "
            f"It is {what}, about {height} m tall. Save it as {blend}. Work on your own until it is right: "

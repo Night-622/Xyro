@@ -159,3 +159,20 @@ def test_from_picture_builds_a_coloured_model_with_separate_handles(tmp_path):
     assert "trophy_side" in r.text                                  # handles are their own parts
     assert int(r.text.split("from the front: ")[1].split("%")[0]) >= 90
     assert len({line.split(", ")[-1] for line in r.text.splitlines() if line.startswith("- trophy")}) >= 3  # colours
+
+
+@needs_blender
+def test_two_pictures_of_an_open_frame_give_a_carved_coloured_model(tmp_path):
+    import shutil
+    ctx, _ = make_ctx(tmp_path)
+    walk = Path(__file__).parents[1] / "skills" / "blender" / "walkthroughs"
+    for v in ("front", "right"):
+        shutil.copy(walk / f"03-chair-{v}.png", ctx.workspace / f"c-{v}.png")
+    r = asyncio.run(blender(ctx, "reset()\nfrom_picture('chair', 'c-front.png', height=0.9, side='c-right.png')",
+                            file="3d/c", compare=["c-front.png front", "c-right.png right"], preview=False))
+    assert not r.is_error, r.text
+    import re
+    scores = [int(x) for x in re.findall(r"from the \w+: (\d+)%", r.text)]
+    assert len(scores) == 2 and min(scores) >= 90, r.text
+    colours = {line.split(", ")[-1] for line in r.text.splitlines() if line.startswith("- chair")}
+    assert len(colours) >= 2                       # wood and the blue cushion

@@ -99,7 +99,7 @@ All makers take `name` first and return the object. `at` = centre, `rot` = degre
 | `lathe(name, profile, at, rot, segments=64, smooth=True, color)` | Spins `[(radius, z), ...]` (bottom to top) around Z: bottles, vases, cups, lamps, pawns, rockets, bowls. Radius 0 closes an end. |
 | `extrude(name, outline, depth, at, view="front", bevel=0, color)` | Flat outline `[(u, v), ...]` made solid: blades, keys, signs, logos, leaves, fins, car sides. front: u=x, v=z; right: u=y, v=z; top: u=x, v=y. |
 | `tube(name, points, r, at, closed=False, color)` | Round tube through 3D points: handles, pipes, frames, cables, bent legs. |
-| `from_picture(name, picture, height, kind="auto", side=None)` | **The whole model from one picture**, in coloured parts (round or flat). Start here for solid objects. |
+| `from_picture(name, picture, height, kind="auto", side=None)` | **The whole model from a picture** (plus a side picture if you have one), in coloured parts: round, flat or carved. Start here. |
 | `hull_from_views(name, front=pic, side=pic, top=pic, height, color)` | Solid that matches 2-3 straight-on pictures (the blueprint method). |
 | `outline(picture, height=1.0 or width=...)` | The picture's silhouette as an outline for `extrude`, in metres. |
 | `profile(picture, height=1.0)` | A round object's half-widths for `lathe`, from its side picture. |
@@ -163,6 +163,8 @@ All makers take `name` first and return the object. `at` = centre, `rot` = degre
   - Round things (bottles, cones, vases, lamps, trophies, hydrants): the body is spun from the picture and
     split into one part per colour band; handles and nozzles become their own pieces.
   - Flat things (signs, keys, logos, blades): the outline made solid, other colours as raised pieces.
+  - Give the side picture whenever you have one (`side=`): it decides round vs carved for you and is
+    nearly always more accurate.
   - It usually scores 90-99% at once. **Then don't add parts the picture already shows**: from_picture made
     them. Only fix what is still wrong: replace a piece with a better shape (`delete("sign_1")`, then a
     `cylinder` pole), add what the picture hides, or correct colours.
@@ -172,8 +174,11 @@ All makers take `name` first and return the object. `at` = centre, `rot` = degre
 - **B. By hand from the picture's shape**: `lathe("vase", profile("vase.png", height=0.34))` for a round
   part, `extrude("key", outline("key.png", height=0.06), 0.004)` for a flat one. Use these when you build a
   model from separate parts and want one part to follow the picture exactly.
-- **C. Open frames** (chairs, stools, ladders, shelves, railings): `from_picture` and hulls fill the frame
-  in. Build real parts (legs, rails, seat) measured from the pictures, and compare: see-through gaps count.
+- **C. Open frames and non-round things with a side picture** (chairs, stools, ladders, shelves, a sign on a
+  pole, a car): `from_picture("chair", "pics/chair-front.png", height=0.9, side="pics/chair-right.png")`
+  carves the model from both pictures, keeping what you can see through, and splits it into a part per
+  colour band. With only ONE picture of an open frame, build real parts (legs, rails, seat) measured from
+  it, and compare: see-through gaps count.
 - **D. Anything else** (a 3/4 photo, many parts): build from parts using your measurements. Check with
   compare if you have any straight view, and by eye otherwise.
 - **E. Animals, statues and other complex organic shapes from one photo**: `generate_3d(image)` gives a

@@ -489,19 +489,45 @@ def profile(image: str, height: float = 1.0, samples: int = 60):
     return out
 
 
+def _slab(name: str, image: str, height: float, depth: float, view: str, gaps: bool = True):
+    """The picture's silhouette made solid (scaled to `height`, centred, bottom at 0), with its
+    see-through gaps cut out when gaps=True."""
+    m = _mask(image)
+    filled = _fill_holes(m)
+    ys, xs = np.nonzero(filled)
+    y0, x0, x1 = ys.min(), xs.min(), xs.max() + 1
+    s = height / (ys.max() + 1 - y0)
+    cx = (x0 + x1) / 2
+
+    def poly(mask):
+        pts = _trace(mask)
+        return _simplify([((x + 0.5 - cx) * s, (y + 0.5 - y0) * s) for x, y in pts], 0.003 * height)
+
+    obj = extrude(name, poly(_largest(filled)), depth, view=view)
+    if gaps:
+        hl, hs = _blobs(filled & ~m)
+        for k, n in enumerate(hs):
+            if k and n > max(12, 0.002 * filled.sum()):
+                hp = poly(hl == k)
+                if len(hp) >= 3:
+                    cut(obj, extrude("_gap", hp, depth * 1.5, view=view))
+    return obj
+
+
 def hull_from_views(name: str, front: str | None = None, side: str | None = None, top: str | None = None,
-                    height: float = 1.0, at=(0, 0, 0), color=None):
-    """Rough solid from 2 or 3 pictures of the same object (front, right side, top): each silhouette is
-    extruded and the solids are intersected (the 'blueprint' method). Then refine it by hand."""
+                    height: float = 1.0, at=(0, 0, 0), color=None, gaps: bool = True):
+    """Solid from 2 or 3 pictures of the same object (front, right side, top): each silhouette is
+    extruded and the solids are intersected (the 'blueprint' method). gaps=True keeps what you can see
+    through (between chair legs, under a stool seat), so open frames come out as frames."""
     big = height * 20
     pieces = []
     w_front = None
     if front:
         o = outline(front, height=height)
         w_front = max(u for u, _ in o) - min(u for u, _ in o)
-        pieces.append(extrude(name + "_f", o, big, view="front"))
+        pieces.append(_slab(name + "_f", front, height, big, "front", gaps))
     if side:
-        pieces.append(extrude(name + "_s", outline(side, height=height), big, view="right"))
+        pieces.append(_slab(name + "_s", side, height, big, "right", gaps))
     if top:
         t = outline(top, width=w_front) if w_front else outline(top, height=height)
         ys = [v for _, v in t]
@@ -560,8 +586,10 @@ def from_picture(name: str, image: str, height: float = 1.0, kind: str = "auto",
     kind="round" (bottles, cones, vases, lamps, trophies): the body is spun from the picture and split into
     a part per colour band; side parts (handles, nozzles) become their own pieces, holes included.
     kind="flat" (signs, keys, logos, blades): the outline made solid, with each other colour as a raised piece.
-    kind="auto" picks round when the picture is left-right symmetric (flat when a `side` picture shows it
-    is thin; then its thickness comes from that picture). Returns the list of parts made.
+    kind="frame" (needs side=): carved from the front and side pictures, see-through gaps kept (chairs,
+    stools, signs on poles, cars), then split into a part per colour band.
+    kind="auto" picks: with a side picture, round if it looks the same from the side, else frame; without
+    one, round when the picture is left-right symmetric, else flat. Returns the list of parts made.
     Afterwards fix only what is still off (and replace pieces that should be another shape)."""
     px = _pixels(image)
     m = _mask(image)
@@ -572,14 +600,48 @@ def from_picture(name: str, image: str, height: float = 1.0, kind: str = "auto",
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     s = height / (y1 - y0)
     cx = (x0 + x1) / 2
-    if side:
+    if side and kind == "auto":
         sm = _fill_holes(_mask(side))
         sy, sx = np.nonzero(sm)
-        side_w = (sx.max() - sx.min() + 1) * height / (sy.max() - sy.min() + 1)
-        if kind == "auto" and side_w < 0.35 * (x1 - x0) * s:
-            kind = "flat"
-        if kind == "flat" and depth is None:
-            depth = round(side_w, 4)
+        sy0, sy1 = sy.min(), sy.max() + 1
+        diffs = []                                    # does it look the same from the side? then it's round
+        for i in range(20):
+            f_row = filled[int(y0 + (i + 0.5) / 20 * (y1 - y0))]
+            s_row = sm[int(sy0 + (i + 0.5) / 20 * (sy1 - sy0))]
+            fw = f_row.sum() / (y1 - y0)
+            sw = s_row.sum() / (sy1 - sy0)
+            diffs.append(abs(fw - sw) / max(fw, sw, 1e-6))
+        if (filled & ~m).sum() > 0.05 * filled.sum():
+            kind = "frame"                           # see-through gaps: carve it from both views
+        elif float(np.percentile(diffs, 80)) < 0.2:      # nozzles may differ on a few rows, not more
+            kind = "round"
+        else:
+            kind = "frame"                           # different from the side (a sign on a pole, a car)
+    if kind == "frame":
+        if not side:
+            raise ValueError('kind="frame" needs a side picture too: from_picture(..., side="pic-right.png")')
+        hull = hull_from_views(name + "_hull", front=image, side=side, height=height)
+        made, rgb = [], px[..., :3]
+        cols = []
+        for y in range(y0, y1):
+            row = m[y]
+            cols.append(np.median(rgb[y][row], axis=0) if row.sum() >= 2 else None)
+        groups = _colour_groups(cols, max(2, (y1 - y0) // 30), tol=0.2)
+        lo, hi = _bounds([hull])
+        pad = 1.0 + (hi - lo).length
+        for k, (g0, g1, col) in enumerate(groups):
+            z0 = -1.0 if k == 0 else g0 * s
+            z1 = height + 1 if k == len(groups) - 1 else g1 * s
+            piece = duplicate(hull, f"{name}_{k}" if len(groups) > 1 else name)
+            band = box("_band", (pad * 2, pad * 2, z1 - z0), at=((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (z0 + z1) / 2))
+            intersect(piece, band)
+            if len(piece.data.polygons):
+                color(piece, _hex(col))
+                made.append(piece)
+            else:
+                delete(piece)
+        delete(hull)
+        return made
     if kind == "auto":
         flip = filled[:, ::-1]
         shift = int(round(2 * cx - filled.shape[1]))
