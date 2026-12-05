@@ -187,7 +187,10 @@ def test_refining_keeps_the_best_script_and_shapes_can_be_swapped(tmp_path):
     assert "Best so far" in good.text and (ctx.workspace / "3d" / "k-best.py").is_file()
     worse = asyncio.run(blender(ctx, "reset()\nbox('b', (1.0, 0.3, 1.0), at=(0, 0, 0.5), smooth=True)\n"
                                      "make_round('b')", preview=False))
-    assert not worse.is_error and "WORSE" in worse.text and "k-best.py" in worse.text
+    assert not worse.is_error and "WORSE" in worse.text and "still holds" in worse.text
+    assert (ctx.workspace / "3d" / "k-try.blend").is_file()          # the passing model stays in k.blend
+    kept = asyncio.run(blender_compare(ctx, "tall.png", file="3d/k"))
+    assert "Excellent" in kept.text, kept.text
     assert "has no option smooth" in worse.text and "b: size (0.65, 0.65, 1.0)" in worse.text, worse.text
 
 

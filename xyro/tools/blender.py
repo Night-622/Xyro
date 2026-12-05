@@ -12,6 +12,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -343,10 +344,20 @@ def _keep_best(ctx: ToolContext, blend: Path, script: str, score: float) -> str:
         shown = keep.resolve().relative_to(ctx.workspace.resolve()).as_posix()
     except ValueError:
         shown = str(keep)
+    best_blend = blend.with_name(f"{blend.stem}-best.blend")
     if best is None or score > best:
         ctx.session["blender_best"][str(blend)] = score
         keep.write_text(script, encoding="utf-8")
+        shutil.copyfile(blend, best_blend)
         return f"Best so far ({round(score * 100)}%): this script is kept as {shown}."
+    if score < best - 0.05 and best >= 0.9 and best_blend.is_file():
+        # A passing model must never be lost to a worse polish (slow models time out right after one).
+        trial = blend.with_name(f"{blend.stem}-try.blend")
+        shutil.copyfile(blend, trial)
+        shutil.copyfile(best_blend, blend)
+        return (f"WORSE: this run scored {round(score * 100)}%, your best was {round(best * 100)}%. {blend.name} "
+                f"still holds the {round(best * 100)}% version (this try is kept as {trial.name}). The best was "
+                f"already at 90%+: unless the preview shows a real mistake, you're done; reply with the scores.")
     if score < best - 0.05:
         return (f"WORSE: this run scored {round(score * 100)}%, your best was {round(best * 100)}% (its script is "
                 f"kept as {shown}). Go back to it: blender(script_file=\"{shown}\"), then change ONE thing at a "
