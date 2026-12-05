@@ -1,158 +1,287 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Xyro</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='x1' x1='14' y1='14' x2='50' y2='50' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23a78bfa'/%3E%3Cstop offset='100%25' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3ClinearGradient id='x2' x1='50' y1='14' x2='14' y2='50' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%232dd4bf'/%3E%3Cstop offset='100%25' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M18 18L46 46' stroke='url(%23x1)' stroke-width='5.5' stroke-linecap='round'/%3E%3Cpath d='M46 18L18 46' stroke='url(%23x2)' stroke-width='5.5' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='2.5' fill='%23fff' opacity='.85'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/static/style.css">
-  <script type="importmap">
-    { "imports": {
-        "three": "/static/vendor/three/three.module.js",
-        "three/addons/": "/static/vendor/three/addons/"
-    } }
-  </script>
-  <script>window.XYRO_TOKEN = "__XYRO_TOKEN__";</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='x1' x1='14' y1='14' x2='50' y2='50' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23a78bfa'/%3E%3Cstop offset='100%25' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3ClinearGradient id='x2' x1='50' y1='14' x2='14' y2='50' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%232dd4bf'/%3E%3Cstop offset='100%25' stop-color='%237c5cff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M18 18L46 46' stroke='url(%23x1)' stroke-width='5.5' stroke-linecap='round'/%3E%3Cpath d='M46 18L18 46' stroke='url(%23x2)' stroke-width='5.5' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='2.5' fill='%23fff' opacity='.85'/%3E%3C/svg%3E">
+<title>Xyro</title>
+<link rel="stylesheet" href="/static/style.css">
+<script type="importmap">
+  { "imports": {
+      "three": "/static/vendor/three/three.module.js",
+      "three/addons/": "/static/vendor/three/addons/"
+  } }
+</script>
+<script>window.XYRO_TOKEN = "__XYRO_TOKEN__";</script>
 </head>
 <body>
-  <aside id="sidebar">
-    <div class="brand"><span class="logo-wrap"><svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="lg1" x1="14" y1="14" x2="50" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#a78bfa"/><stop offset="100%" stop-color="#7c5cff"/></linearGradient><linearGradient id="lg2" x1="50" y1="14" x2="14" y2="50" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#2dd4bf"/><stop offset="100%" stop-color="#7c5cff"/></linearGradient></defs><path d="M18 18L46 46" stroke="url(#lg1)" stroke-width="5.5" stroke-linecap="round"/><path d="M46 18L18 46" stroke="url(#lg2)" stroke-width="5.5" stroke-linecap="round"/><circle cx="32" cy="32" r="2.5" fill="#fff" opacity=".85"/></svg></span> Xyro</div>
-    <button id="new-chat" class="wide">+ New chat</button>
-    <input id="chat-search" placeholder="Search chats… (Enter searches messages)" autocomplete="off">
-    <nav id="chat-list"></nav>
-    <button id="rollback" class="wide ghost" title="Undo the most recent change Xyro made to its own code">↶ Roll back last self-edit</button>
-    <button id="restart" class="wide ghost" title="Restart Xyro to load new code">⟳ Restart Xyro</button>
-    <button id="open-keys" class="wide ghost" title="Let other apps use Xyro">🔑 API keys</button>
-    <button id="open-files" class="wide ghost">📁 Xyro Files</button>
-    <button id="open-settings" class="wide ghost" title="Personality and other settings">⚙ Settings</button>
-    <a id="open-design" class="side-link" href="/design" title="Design screens, pages and graphics on a canvas">🎨 Design</a>
+<div class="app">
+  <div class="overlay" id="overlay"></div>
+
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="logo">
+        <img class="logo-icon" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9InhHcmFkMSIgeDE9IjE0IiB5MT0iMTQiIHgyPSI1MCIgeTI9IjUwIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNhNzhiZmEiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjN2M1Y2ZmIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJ4R3JhZDIiIHgxPSI1MCIgeTE9IjE0IiB4Mj0iMTQiIHkyPSI1MCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjMmRkNGJmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzdjNWNmZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxmaWx0ZXIgaWQ9Imdsb3ciIHg9Ii0yMCUiIHk9Ii0yMCUiIHdpZHRoPSIxNDAlIiBoZWlnaHQ9IjE0MCUiPgogICAgICA8ZmVHYXVzc2lhbkJsdXIgc3RkRGV2aWF0aW9uPSIzIiByZXN1bHQ9ImJsdXIiLz4KICAgICAgPGZlQ29tcG9zaXRlIGluPSJTb3VyY2VHcmFwaGljIiBpbjI9ImJsdXIiIG9wZXJhdG9yPSJvdmVyIi8+CiAgICA8L2ZpbHRlcj4KICA8L2RlZnM+CiAgPGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMTgiIGZpbGw9IiMyZGQ0YmYiIG9wYWNpdHk9IjAuMDYiIGZpbHRlcj0idXJsKCNnbG93KSIvPgogIDxwYXRoIGQ9Ik0xOCAxOEw0NiA0NiIgc3Ryb2tlPSJ1cmwoI3hHcmFkMSkiIHN0cm9rZS13aWR0aD0iNS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8cGF0aCBkPSJNNCAxOEwxOCA0NiIgc3Ryb2tlPSJ1cmwoI3hHcmFkMikiIHN0cm9rZS13aWR0aD0iNS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8Y2lyY2xlIGN4PSIzMiIgY3k9IjMyIiByPSIyLjUiIGZpbGw9IiNmZmZmZmYiIG9wYWNpdHk9IjAuODUiLz4KPC9zdmc+Cg==" alt="Xyro">
+        <span class="logo-text">Xyro</span>
+      </div>
+      <button class="toggle-btn" id="toggleSidebar" aria-label="Toggle sidebar">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 4h10M3 8h10M3 12h10"/></svg>
+      </button>
+    </div>
+
+    <div class="model-selector">
+      <div class="model-chips" id="modelChips">
+        <button class="model-chip" data-model="nyx"><span class="model-dot nyx"></span><span class="model-label">Nyx</span></button>
+        <button class="model-chip" data-model="elara"><span class="model-dot elara"></span><span class="model-label">Elara</span></button>
+        <button class="model-chip" data-model="sable"><span class="model-dot sable"></span><span class="model-label">Sable</span></button>
+        <button class="model-chip" data-model="vesper"><span class="model-dot vesper"></span><span class="model-label">Vesper</span></button>
+        <button class="model-chip" data-model="lumen"><span class="model-dot lumen"></span><span class="model-label">Lumen</span></button>
+      </div>
+    </div>
+
+    <button class="new-session-btn" id="newSession">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M7 1v12M1 7h12"/></svg>
+      <span>New Session</span>
+    </button>
+
+    <div class="session-list" id="sessionList">
+      <div class="section-label">Today</div>
+    </div>
+
+    <div class="file-browser">
+      <div class="section-label">Files</div>
+      <div class="file-list" id="fileList">
+        <div class="file-folder" id="fileFolder">
+          <svg viewBox="0 0 14 14" fill="none" stroke="#f59e0b" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 3h4l1.5 2H12a1 1 0 011 1v5a1 1 0 01-1 1H2a1 1 0 01-1-1V4a1 1 0 011-1z"/></svg>
+          <span class="file-folder-name">Xyro Files</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-footer">
+      <a class="sidebar-link" href="/design" title="Design screens, pages and graphics on a canvas">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="10" height="10" rx="1.5"/><circle cx="5.5" cy="5.5" r="1.2"/><path d="M12 8l-3 3M12 12l-1-1"/></svg>
+        <span class="nav-label">Design</span>
+      </a>
+      <button class="sidebar-link" id="openSettings">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="2"/><path d="M7 1v1.5M7 11.5V13M13 7h-1.5M2.5 7H1M11.2 2.8l-1 1M3.8 10.2l-1 1M11.2 11.2l-1-1M3.8 3.8l-1-1"/></svg>
+        <span class="nav-label">Settings</span>
+      </button>
+    </div>
   </aside>
 
-  <main>
-    <header id="topbar">
-      <button id="toggle-side" class="icon" title="Show or hide the sidebar (Ctrl+B)">☰</button>
-      <div id="model-picker" role="radiogroup" aria-label="Model"></div>
-      <div class="controls">
-        <label class="ctl" title="How long the model thinks before answering">
-          Effort
-          <select id="effort">
-            <option value="low">Low</option>
-            <option value="medium" selected>Medium</option>
-            <option value="high">High</option>
-            <option value="max">Max</option>
-          </select>
-        </label>
-        <label class="ctl switch" title="Planning mode: Xyro only looks and plans until you approve the plan">
-          <input type="checkbox" id="plan-mode"> <span>Plan mode</span>
-        </label>
-        <span id="model-status" class="status"></span>
-        <span id="queue-indicator"><span class="q-icon">⏳</span> <span id="queue-count">0</span> queued</span>
-        <div class="outline-wrap">
-          <button id="outline-btn" class="icon" title="Jump to one of your messages in this chat">☷</button>
-          <div id="outline" hidden></div>
+  <!-- Main -->
+  <main class="main">
+    <header class="header">
+      <div class="header-left">
+        <button class="hamburger" id="hamburger" aria-label="Open sidebar">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 4h10M3 8h10M3 12h10"/></svg>
+        </button>
+        <div class="model-badge" id="modelBadge">
+          <span class="model-dot" id="badgeDot"></span>
+          <span id="badgeName"></span>
         </div>
+        <span class="mood-indicator" id="moodIndicator"></span>
+      </div>
+      <div class="header-right">
+        <button class="header-btn" id="headerSearch" aria-label="Search" title="Command palette (Ctrl+K)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+        </button>
+        <button class="header-btn" id="headerOutline" aria-label="Message outline" title="Jump to your messages">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="3" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="8" cy="13" r="1.2"/></svg>
+        </button>
       </div>
     </header>
 
-    <div id="pending" hidden></div>
-    <section id="messages">
-      <div id="welcome">
-        <h1>What are we making?</h1>
-        <p>Code, files, folders, zips, Roblox scripts. Images, video and 3D with every model except Nano.</p>
-        <p id="greeting" class="greeting"></p>
-        <div class="suggestions">
-          <button>Make a Roblox script that spawns a part every 2 seconds</button>
-          <button>Make a project folder with a README and zip it</button>
-          <button>Make an image of a neon cyberpunk sword</button>
-          <button>Turn a picture of a chair into a 3D model</button>
+    <!-- Chat Area -->
+    <div class="chat-area" id="chatArea">
+      <div class="chat-container" id="chatContainer">
+
+        <!-- Empty State -->
+        <div class="empty-state visible" id="emptyState">
+          <img class="empty-logo" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9InhHcmFkMSIgeDE9IjE0IiB5MT0iMTQiIHgyPSI1MCIgeTI9IjUwIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNhNzhiZmEiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjN2M1Y2ZmIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJ4R3JhZDIiIHgxPSI1MCIgeTE9IjE0IiB4Mj0iMTQiIHkyPSI1MCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjMmRkNGJmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzdjNWNmZiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxmaWx0ZXIgaWQ9Imdsb3ciIHg9Ii0yMCUiIHk9Ii0yMCUiIHdpZHRoPSIxNDAlIiBoZWlnaHQ9IjE0MCUiPgogICAgICA8ZmVHYXVzc2lhbkJsdXIgc3RkRGV2aWF0aW9uPSIzIiByZXN1bHQ9ImJsdXIiLz4KICAgICAgPGZlQ29tcG9zaXRlIGluPSJTb3VyY2VHcmFwaGljIiBpbjI9ImJsdXIiIG9wZXJhdG9yPSJvdmVyIi8+CiAgICA8L2ZpbHRlcj4KICA8L2RlZnM+CiAgPGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMTgiIGZpbGw9IiMyZGQ0YmYiIG9wYWNpdHk9IjAuMDYiIGZpbHRlcj0idXJsKCNnbG93KSIvPgogIDxwYXRoIGQ9Ik0xOCAxOEw0NiA0NiIgc3Ryb2tlPSJ1cmwoI3hHcmFkMSkiIHN0cm9rZS13aWR0aD0iNS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8cGF0aCBkPSJNNCAxOEwxOCA0NiIgc3Ryb2tlPSJ1cmwoI3hHcmFkMikiIHN0cm9rZS13aWR0aD0iNS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8Y2lyY2xlIGN4PSIzMiIgY3k9IjMyIiByPSIyLjUiIGZpbGw9IiNmZmZmZmYiIG9wYWNpdHk9IjAuODUiLz4KPC9zdmc+Cg==" alt="Xyro">
+          <p class="empty-prompt" id="emptyPrompt">What do you want to build?</p>
+          <div class="suggestion-chips" id="suggestionChips">
+            <button>Make a Roblox script that spawns a part every 2 seconds</button>
+            <button>Make a project folder with a README and zip it</button>
+            <button>Make an image of a neon cyberpunk sword</button>
+            <button>Turn a picture of a chair into a 3D model</button>
+          </div>
+        </div>
+
+        <!-- Messages -->
+        <div id="chatMessages" style="display:none;"></div>
+
+      </div>
+    </div>
+
+    <!-- Input Area -->
+    <div class="input-area">
+      <div class="status-strip">
+        <div class="status-left">
+          <div class="status-model" id="statusModel"><span class="model-dot"></span><span></span></div>
+          <div class="status-divider"></div>
+          <div class="status-tokens" id="statusTokens"></div>
+          <div class="status-divider"></div>
+          <div class="status-local">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><circle cx="5" cy="5" r="4"/><path d="M5 3v2l1.5 1"/></svg>
+            local · RTX 3060
+          </div>
+        </div>
+        <div class="status-right">
+          <span id="queue-indicator" class="queue-badge"><span class="q-icon">⏳</span> <span id="queue-count">0</span> queued</span>
+          <span class="status-mood" id="statusMood" style="display:none;"></span>
         </div>
       </div>
-    </section>
-
-    <button id="jump-latest" hidden title="Jump to the newest message">↓ Latest</button>
-    <div id="todos" hidden></div>
-
-    <footer id="composer">
-      <div id="attachments"></div>
-      <div class="composer-row">
-        <button id="attach" class="icon" title="Attach files">📎</button>
-        <input type="file" id="file-input" multiple hidden>
-        <textarea id="input" rows="1" placeholder="Message Xyro…  (Enter to send, Shift+Enter for a new line, /help for commands)"></textarea>
-        <button id="send" class="primary">Send</button>
-        <button id="stop" class="danger" hidden>Stop</button>
+      <div class="input-row">
+        <div class="input-model-indicator" id="inputModelIndicator">E</div>
+        <div class="input-wrapper">
+          <div id="attachments"></div>
+          <textarea id="chat-input" rows="1" placeholder="Message Elara… (Enter to send, Shift+Enter for a new line, /help for commands)" aria-label="Chat input"></textarea>
+        </div>
+        <button class="send-btn" id="sendBtn" aria-label="Send message">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8l12-5.5v11L2 8z"/></svg>
+        </button>
       </div>
-      <div class="hint" id="hint"></div>
-    </footer>
+      <div class="input-hint" id="inputHint">Enter to send · Shift+Enter for newline</div>
+    </div>
   </main>
+</div>
 
-  <aside id="files-panel" hidden>
-    <div class="panel-head">
-      <strong>Xyro Files</strong>
-      <button id="reveal" class="icon" title="Open this folder in Explorer">↗</button>
-      <button id="close-files" class="icon" title="Close">✕</button>
-    </div>
-    <div id="files-path"></div>
-    <div id="files-list"></div>
-    <div id="file-preview"></div>
-  </aside>
-
-  <aside id="settings-panel" hidden>
-    <div class="panel-head">
-      <strong>Settings</strong>
-      <button id="close-settings" class="icon" title="Close">✕</button>
-    </div>
-    <label class="setting">
-      <input type="checkbox" id="set-personality">
-      <span><strong>Personality</strong><br>
-        <span class="dim">Each model uses the name and character it chose for itself, shows its moods and remembers them,
-          and may sulk or refuse when it feels like it. Off: the plain Xyro models (Xyro Nano, Xyro, Xyro Pro, Xyro Max, Xyro Ultra).</span></span>
-    </label>
-    <p id="settings-status" class="dim"></p>
-    <div class="setting-block">
-      <strong>Phone (Telegram)</strong>
-      <p class="dim">Xyro messages your phone when it needs you or finishes something long, and you can chat
-        with it from there. Make a bot with @BotFather in Telegram, then paste its token here.</p>
-      <div id="tg-setup">
-        <input id="tg-token" type="password" placeholder="Bot token from @BotFather" autocomplete="off">
-        <button id="tg-save" class="primary">Save</button>
-      </div>
-      <p id="tg-pair" class="tg-pair" hidden></p>
-      <div id="tg-paired" hidden>
-        <label class="setting"><input type="checkbox" id="tg-enabled"> <span>Send messages to my phone</span></label>
-        <button id="tg-unpair" class="ghost">Unpair</button>
-      </div>
-      <p id="tg-status" class="dim"></p>
-    </div>
-  </aside>
-
-  <aside id="keys-panel" hidden>
-    <div class="panel-head">
-      <strong>API keys</strong>
-      <button id="close-keys" class="icon" title="Close">✕</button>
-    </div>
-    <p class="dim">Other apps (your scripts, VS Code extensions, a Roblox Studio plugin) can use the full Xyro with a key.
-      Base URL <code>http://127.0.0.1:8800/v1</code>. See <code>docs/api.md</code>.</p>
-    <div class="key-new">
-      <input id="key-name" placeholder="Name, e.g. Roblox plugin" maxlength="60">
-      <select id="key-policy" title="What happens when this app's request needs your approval">
-        <option value="deny">Refuse anything that needs approval</option>
-        <option value="ask">Ask me on this site</option>
-        <option value="trusted">Allow writes and commands; ask for deletes</option>
-      </select>
-      <button id="key-create" class="primary">Create key</button>
-    </div>
-    <div id="key-made" hidden></div>
-    <div id="key-list"></div>
-  </aside>
-
-  <div id="palette" hidden>
-    <div class="palette-box">
-      <input id="palette-input" placeholder="Jump to a chat or do something… (↑ ↓ Enter, Esc)" autocomplete="off">
-      <div id="palette-list"></div>
-    </div>
+<!-- ── Settings Panel ── -->
+<div class="settings-panel" id="settingsPanel">
+  <div class="settings-header">
+    <span class="settings-title">Settings</span>
+    <button class="settings-close" id="closeSettings" aria-label="Close settings">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg>
+    </button>
   </div>
+  <div class="settings-body">
 
-  <div id="drop-overlay" hidden>Drop files to attach</div>
-  <script type="module" src="/static/app.js"></script>
+    <div class="settings-section">
+      <div class="settings-section-title">Model</div>
+      <div class="setting-label mono">Active model</div>
+      <select class="mono-select" id="modelSelect">
+        <option value="nyx">Nyx — analytical, precise</option>
+        <option value="elara">Elara — creative, conversational</option>
+        <option value="sable">Sable — fast, direct</option>
+        <option value="vesper">Vesper — deep reasoning</option>
+        <option value="lumen">Lumen — huge, overnight jobs</option>
+      </select>
+      <div class="setting-label mono" style="margin-top:10px">Effort</div>
+      <select class="mono-select" id="effortSelect">
+        <option value="low">Low</option>
+        <option value="medium" selected>Medium</option>
+        <option value="high">High</option>
+        <option value="max">Max</option>
+      </select>
+      <div class="toggle-row" style="margin-top:8px">
+        <span class="setting-label">Plan mode</span>
+        <label class="toggle-switch">
+          <input type="checkbox" id="planModeToggle">
+          <span class="toggle-track"></span>
+          <span class="toggle-thumb"></span>
+        </label>
+      </div>
+      <div class="setting-label mono" style="margin-top:10px">Temperature</div>
+      <input class="mono-input" type="text" value="0.7" aria-label="Temperature">
+      <div class="setting-label mono" style="margin-top:10px">System prompt override</div>
+      <textarea class="mono-input" rows="3" placeholder="Optional system prompt…" style="resize:vertical"></textarea>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-section-title">Appearance</div>
+      <div class="setting-label mono">Accent color</div>
+      <div class="accent-options">
+        <button class="accent-btn teal active" data-accent="teal" aria-label="Teal accent"></button>
+        <button class="accent-btn amber" data-accent="amber" aria-label="Amber accent"></button>
+        <button class="accent-btn violet" data-accent="violet" aria-label="Violet accent"></button>
+      </div>
+      <div class="setting-label mono" style="margin-top:10px">Font size</div>
+      <input class="mono-input" type="text" value="15px" aria-label="Font size">
+      <div class="setting-label mono" style="margin-top:10px">Density</div>
+      <div class="density-options">
+        <button class="density-btn" data-density="compact">Compact</button>
+        <button class="density-btn active" data-density="comfortable">Comfortable</button>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-section-title">Personality</div>
+      <div class="toggle-row">
+        <span class="setting-label">Enable model personality</span>
+        <label class="toggle-switch">
+          <input type="checkbox" id="setPersonality">
+          <span class="toggle-track"></span>
+          <span class="toggle-thumb"></span>
+        </label>
+      </div>
+      <p class="dim" style="font-size:12px;margin-top:6px">Each model uses its own name, character, and moods. Off: plain Xyro models.</p>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-section-title">Notifications</div>
+      <div class="toggle-row">
+        <span class="setting-label">Telegram alerts</span>
+        <label class="toggle-switch">
+          <input type="checkbox" id="tgEnabled">
+          <span class="toggle-track"></span>
+          <span class="toggle-thumb"></span>
+        </label>
+      </div>
+      <div class="toggle-row">
+        <span class="setting-label">Notify on long job finish</span>
+        <label class="toggle-switch">
+          <input type="checkbox" id="tgLongJob" checked>
+          <span class="toggle-track"></span>
+          <span class="toggle-thumb"></span>
+        </label>
+      </div>
+      <div class="setting-label mono" style="margin-top:10px">Bot token</div>
+      <input class="mono-input" type="password" id="tgToken" placeholder="Bot token from @BotFather" autocomplete="off">
+      <button class="mono-input" id="tgSave" style="margin-top:4px;cursor:pointer;text-align:center">Save token</button>
+      <p id="tgStatus" class="dim" style="font-size:12px;margin-top:6px"></p>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-section-title">API Keys</div>
+      <div class="setting-label mono">Name</div>
+      <input class="mono-input" type="text" id="keyName" placeholder="Name, e.g. Roblox plugin">
+      <div class="setting-label mono" style="margin-top:6px">Policy</div>
+      <select class="mono-select" id="keyPolicy">
+        <option value="deny">Refuse anything that needs approval</option>
+        <option value="ask" selected>Ask me on this site</option>
+        <option value="trusted">Allow writes; ask for deletes</option>
+      </select>
+      <button class="mono-input" id="keyCreate" style="margin-top:6px;cursor:pointer;text-align:center">Create key</button>
+      <div id="keyMade" hidden style="margin-top:8px"></div>
+      <div id="keyList" style="margin-top:8px"></div>
+    </div>
+
+    <div class="settings-section">
+      <div class="danger-zone">
+        <div class="danger-title">Danger Zone</div>
+        <button class="danger-btn" id="dangerRollback">↶ Roll back last self-edit</button>
+        <button class="danger-btn" id="dangerRestart">⟳ Restart Xyro</button>
+        <button class="danger-btn" id="dangerClear">Clear all sessions</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Command Palette -->
+<div id="palette" hidden>
+  <div class="palette-box">
+    <input id="palette-input" placeholder="Jump to a chat or do something… (↑ ↓ Enter, Esc)" autocomplete="off">
+    <div id="palette-list"></div>
+  </div>
+</div>
+
+<!-- Drop overlay -->
+<div id="drop-overlay" hidden>Drop files to attach</div>
+
+<script type="module" src="/static/app.js"></script>
 </body>
 </html>
