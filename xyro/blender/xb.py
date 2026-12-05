@@ -1211,5 +1211,40 @@ def _compare(reference: str, view: str, out: str) -> dict:
         _label(sheet, lab, k * (S + 10) + 8, 12, 2)
     _label(sheet, f"MATCH {round(iou * 100)}%   VIEW {view.upper()}", 8, S + 50, 3)    # same number as the text
     _save_rgba(sheet, out_p)
-    return {"score": round(iou, 3), "view": view, "notes": notes,
+    cols_a = np.nonzero(A.any(axis=0))[0]
+    mid = (cols_a.min() + cols_a.max()) / 2
+    flipped = np.zeros_like(A)                      # the picture mirrored about its own middle
+    src = np.arange(S)
+    dst = np.round(2 * mid - src).astype(int)
+    ok = (dst >= 0) & (dst < S)
+    flipped[:, dst[ok]] = A[:, src[ok]]
+    symmetric = float((A & flipped).sum() / max((A | flipped).sum(), 1))
+    lo, hi = _bounds()
+    return {"score": round(iou, 3), "view": view, "notes": notes, "symmetric": round(symmetric, 3),
+            "model_size": [round(v, 4) for v in hi - lo],
             "widths": [{"height_pct": p, "picture": round(a, 3), "yours": round(b, 3)} for p, a, b in rows]}
+
+
+# --- forgiving names: small models often write position= / colour= / rotation= ------------------
+_ALIASES = {"position": "at", "location": "at", "pos": "at", "center": "at", "centre": "at",
+            "rotation": "rot", "rotate": "rot", "colour": "color", "radius": "r", "height": "h"}
+
+
+def _forgiving(fn):
+    import functools
+    import inspect
+    params = set(inspect.signature(fn).parameters)
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kw):
+        for wrong, right in _ALIASES.items():
+            if wrong in kw and wrong not in params and right in params and right not in kw:
+                kw[right] = kw.pop(wrong)
+        return fn(*args, **kw)
+    return wrapper
+
+
+for _n in ("box", "cylinder", "cone", "sphere", "torus", "lathe", "extrude", "tube", "hull_from_views",
+           "duplicate", "color"):
+    globals()[_n] = _forgiving(globals()[_n])
+color_ = color

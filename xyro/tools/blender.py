@@ -98,7 +98,7 @@ if not job["existing"]:
     bpy.ops.wm.read_factory_settings(use_empty=True)
 ok = True
 if job.get("code") is not None:
-    g = {{"__name__": "__xyro_script__"}}
+    g = {{"__name__": "__xyro_script__", "xb": xb}}      # xb.box(...) works too
     exec("from xb import *", g)
     try:
         exec(compile(job["code"], "<your script>", "exec"), g)
@@ -188,10 +188,24 @@ def _noise(line: str) -> bool:
     return bool(_NOISE.match(line.strip()) or _LOG.match(line.strip()))
 
 
+def _as_list(value) -> list:
+    """Models sometimes send a list as text ("['a', 'b']"): accept it."""
+    if isinstance(value, str):
+        t = value.strip()
+        if t.startswith("["):
+            try:
+                import ast
+                got = ast.literal_eval(t)
+                return [str(v) for v in got] if isinstance(got, (list, tuple)) else [t]
+            except (ValueError, SyntaxError):
+                t = t.strip("[]")
+        return [c.strip().strip("\"'") for c in re.split(r"[;\n]|,(?=\s*['\"])", t) if c.strip()]
+    return list(value or [])
+
+
 def _parse_refs(ctx: ToolContext, compare) -> tuple[list[tuple[Path, str]], str]:
     """["pics/cup.png front", ...] -> [(path, view)]; an error message instead when something is off."""
-    if isinstance(compare, str):
-        compare = [c for c in re.split(r"[;\n]", compare) if c.strip()]
+    compare = _as_list(compare)
     out = []
     for item in compare or []:
         item = str(item).strip()
@@ -289,17 +303,54 @@ async def blender(ctx: ToolContext, script: str = "", file: str = "", script_fil
                 images.append(job_c["out"])
     if scores:
         parts.append(COMPARE_TAIL)
+        stuck = _stuck_note(ctx, blend, refs, result.get("compares") or [], min(scores))
+        if stuck:
+            parts.append(stuck)
         if min(scores) >= 0.9:
             parts.append("Every view is at 90% or more. Check colours and separate parts against the picture; "
                          "if they are right too, you're done.")
     return ToolResult("\n\n".join(p for p in parts if p), files=[str(blend)], images=images)
 
 
+def _stuck_note(ctx: ToolContext, blend: Path, refs, compares, score: float) -> str:
+    """Small models nudge numbers forever. After 3 runs without real progress, name the better method
+    with a ready line of code."""
+    if not isinstance(ctx.session, dict):
+        return ""
+    hist = ctx.session.setdefault("blender_scores", {}).setdefault(str(blend), [])
+    hist.append(score)
+    if score >= 0.9 or len(hist) < 4 or max(hist[-3:]) > max(hist[:-3]) + 0.02:
+        return ""
+    if len(hist) % 3 != 1:                         # say it on the 4th, 7th, 10th... stuck run, not every run
+        return ""
+    (ref, view), c = refs[0], compares[0]
+    try:
+        rel = ref.resolve().relative_to(ctx.workspace.resolve()).as_posix()   # how a script names it
+    except ValueError:
+        rel = str(ref).replace("\\", "/")
+    h = (c.get("model_size") or [0, 0, 1])[2] or 1.0
+    sym = c.get("symmetric", 0) >= 0.93
+    lines = [f"STUCK: {len(hist)} runs, best {round(max(hist) * 100)}%, and the last 3 didn't beat it. Stop "
+             "nudging numbers. Switch method NOW (method A/B in the skill):"]
+    if sym:
+        lines.append(f"- The picture is left-right symmetric. If the object is round (cone, bottle, vase, cup, lamp, "
+                     f"trophy body), make its whole round body with ONE line, then keep only the parts that are "
+                     f"NOT round:\n    lathe(\"body\", profile(\"{rel}\", height={h:.3f}), color=\"#...\")")
+    lines.append(f"- If it is flat or its outline is the whole story:\n    extrude(\"body\", outline(\"{rel}\", "
+                 f"height={h:.3f}), 0.05, color=\"#...\")")
+    if len(refs) > 1:
+        lines.append("- With several pictures: hull_from_views(\"guide\", front=..., side=..., height=...) shows the "
+                     "true outer shape; build real parts over it.")
+    lines.append("profile()/outline() read the shape straight from the picture, so the outline matches at once. "
+                 "Side parts (handles, nozzles) become rings in a lathe: clamp those radii and build them apart.")
+    return "\n".join(lines)
+
+
 def _views(views) -> list[str] | None:
     if not views:
         return None
     if isinstance(views, str):
-        views = [v.strip() for v in views.replace(",", " ").split()]
+        views = [v.strip(" '\"[]") for v in views.replace(",", " ").split()]
     ok = [v.lower() for v in views if v.lower() in ("front", "back", "right", "left", "top", "persp")]
     return ok[:4] or None
 

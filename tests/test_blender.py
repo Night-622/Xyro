@@ -133,3 +133,16 @@ def test_the_chat_remembers_its_file_and_its_pictures(tmp_path):
     assert "tall.blend" in again.text and "Excellent" in again.text and "Every view is at 90%" in again.text
     bad = asyncio.run(blender(ctx, "reset()", compare=["nope.png front"]))
     assert bad.is_error and "No picture" in bad.text
+
+
+@needs_blender
+def test_no_progress_gets_a_switch_method_note_with_code(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    _picture(ctx.workspace / "tall.png", 0.5, 1.0)
+    texts = []
+    for w in (1.0, 1.01, 0.99, 1.0):                     # nudging numbers, never getting closer
+        r = asyncio.run(blender(ctx, f"reset()\nbox('b', ({w}, 0.3, 1.0), at=(0, 0, 0.5))", file="3d/n",
+                                compare=["tall.png front"], preview=False))
+        texts.append(r.text)
+    assert all("STUCK" not in t for t in texts[:3])
+    assert "STUCK" in texts[3] and 'lathe("body", profile("tall.png", height=1.000)' in texts[3]
