@@ -329,20 +329,21 @@ def _stuck_note(ctx: ToolContext, blend: Path, refs, compares, score: float) -> 
     except ValueError:
         rel = str(ref).replace("\\", "/")
     h = (c.get("model_size") or [0, 0, 1])[2] or 1.0
-    sym = c.get("symmetric", 0) >= 0.93
+    side = next((r for r, v in refs if v in ("right", "left") and r != ref), None)
+    side_arg = ""
+    if side is not None:
+        try:
+            side_arg = f', side="{side.resolve().relative_to(ctx.workspace.resolve()).as_posix()}"'
+        except ValueError:
+            side_arg = f', side="{str(side).replace(chr(92), "/")}"'
     lines = [f"STUCK: {len(hist)} runs, best {round(max(hist) * 100)}%, and the last 3 didn't beat it. Stop "
-             "nudging numbers. Switch method NOW (method A/B in the skill):"]
-    if sym:
-        lines.append(f"- The picture is left-right symmetric. If the object is round (cone, bottle, vase, cup, lamp, "
-                     f"trophy body), make its whole round body with ONE line, then keep only the parts that are "
-                     f"NOT round:\n    lathe(\"body\", profile(\"{rel}\", height={h:.3f}), color=\"#...\")")
-    lines.append(f"- If it is flat or its outline is the whole story:\n    extrude(\"body\", outline(\"{rel}\", "
-                 f"height={h:.3f}), 0.05, color=\"#...\")")
-    if len(refs) > 1:
-        lines.append("- With several pictures: hull_from_views(\"guide\", front=..., side=..., height=...) shows the "
-                     "true outer shape; build real parts over it.")
-    lines.append("profile()/outline() read the shape straight from the picture, so the outline matches at once. "
-                 "Side parts (handles, nozzles) become rings in a lathe: clamp those radii and build them apart.")
+             "nudging numbers. Switch method NOW (method A in the skill):",
+             f"- If the object is SOLID (not an open frame you can see through), replace your whole script with "
+             f"these two lines and run it. They build the model straight from the picture, in coloured parts:\n"
+             f"    reset()\n    from_picture(\"model\", \"{rel}\", height={h:.3f}{side_arg})\n"
+             f"  Then fix only what is still wrong; don't add parts the picture already shows.",
+             "- If it is an open frame (chair, stool, ladder, shelf): build real parts (legs, rails, seat) and fix "
+             "the areas the DIFF picture shows in red (missing) and blue (extra), one or two parts per run."]
     return "\n".join(lines)
 
 
@@ -388,7 +389,7 @@ async def blender_compare(ctx: ToolContext, reference: str, file: str = "", view
 TOOLS = [
     Tool("blender",
          "Build or change a 3D model in Blender with a Python script (the xb kit is preloaded: box, cylinder, "
-         "sphere, torus, lathe, extrude, tube, outline, profile, stack, on_top, fit, bevel, smooth, mirror, array, "
+         "sphere, torus, lathe, extrude, tube, from_picture, outline, profile, stack, on_top, fit, bevel, smooth, mirror, array, "
          "cut, color, export...; load_skill('blender') first). Saves the .blend and sends back a 4-view preview. "
          "Working from a picture? Pass compare=[\"pic.png front\"] once: every run then also scores itself "
          "against it. Write each script as a full rebuild starting with reset().",

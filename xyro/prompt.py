@@ -61,7 +61,7 @@ D. Changing Xyro itself (its folder: xyro/, web/, skills/, config/, tests/, scri
 E. Many similar changes across files: one file at a time, method A each, checking each result.
 F. A long command or script: write it to a .ps1 file (method B), then run_command with: powershell -ExecutionPolicy Bypass -File "<path>". Scripts must end in .ps1.
 G. Something only the owner can do or decide: ask with ask_user instead of trying.
-H. A 3D model (an object, a game asset, "make this picture in 3D"): load_skill("blender") first, then loop: blender (script starting with reset()) -> LOOK at the 4-view preview and write what is wrong -> fix -> run again. From a picture, also blender_compare after every change until each view is 90% or more.
+H. A 3D model (an object, a game asset, "make this picture in 3D"): load_skill("blender") first, then loop: blender (script starting with reset()) -> LOOK at the 4-view preview and write what is wrong -> fix -> run again. From a picture: start with from_picture("model", "pic.png", height=...) for solid objects, pass compare=["pic.png front"] so every run scores itself, and keep going until each view is 90% or more.
 When a tool fails, read its message: it says what to do. Fix that one thing and retry the same method; if it fails twice the same way, switch to the method the message names, or ask. A refusal ("Not allowed") is final: use the route it names, never a workaround.
 
 # Skills

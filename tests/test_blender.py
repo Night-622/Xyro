@@ -145,4 +145,17 @@ def test_no_progress_gets_a_switch_method_note_with_code(tmp_path):
                                 compare=["tall.png front"], preview=False))
         texts.append(r.text)
     assert all("STUCK" not in t for t in texts[:3])
-    assert "STUCK" in texts[3] and 'lathe("body", profile("tall.png", height=1.000)' in texts[3]
+    assert "STUCK" in texts[3] and 'from_picture("model", "tall.png", height=1.000)' in texts[3]
+
+
+@needs_blender
+def test_from_picture_builds_a_coloured_model_with_separate_handles(tmp_path):
+    import shutil
+    ctx, _ = make_ctx(tmp_path)
+    shutil.copy(Path(__file__).parent / "fixtures" / "blender" / "trophy-front.png", ctx.workspace / "t.png")
+    r = asyncio.run(blender(ctx, "reset()\nps = from_picture('trophy', 't.png', height=0.3)\nprint('N', len(ps))",
+                            file="3d/t", compare=["t.png front"], preview=False))
+    assert not r.is_error, r.text
+    assert "trophy_side" in r.text                                  # handles are their own parts
+    assert int(r.text.split("from the front: ")[1].split("%")[0]) >= 90
+    assert len({line.split(", ")[-1] for line in r.text.splitlines() if line.startswith("- trophy")}) >= 3  # colours

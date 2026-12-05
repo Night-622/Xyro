@@ -26,6 +26,7 @@ __all__ = [
     "outline", "profile", "bevel", "smooth", "flat", "mirror", "array", "radial", "solidify", "cut", "union",
     "intersect", "join", "color", "move", "rotate", "scale", "apply", "duplicate", "ground", "get", "delete",
     "parts", "size_of", "save", "export", "report", "random", "math", "Vector", "on_top", "stack", "fit",
+    "from_picture",
     "top_of", "bottom_of",
 ]
 
@@ -291,9 +292,8 @@ def tube(name: str, points, r: float = 0.03, at=(0, 0, 0), closed: bool = False,
 
 
 # --- reading pictures --------------------------------------------------------------------------
-def _mask(image: str, size: int = 384) -> np.ndarray:
-    """The object's silhouette in a picture, as a bool array with row 0 at the BOTTOM.
-    Works with transparent PNGs, or a plain (roughly one-colour) background."""
+def _pixels(image: str, size: int = 384) -> np.ndarray:
+    """The picture's RGBA pixels (row 0 at the BOTTOM), shrunk so the longer side is about `size`."""
     p = _path(image)
     if not p.is_file():
         raise FileNotFoundError(f"No image at {p}")
@@ -304,7 +304,13 @@ def _mask(image: str, size: int = 384) -> np.ndarray:
     bpy.data.images.remove(img)
     px = px.reshape(h, w, 4)
     step = max(1, math.ceil(max(w, h) / size))
-    px = px[::step, ::step]
+    return px[::step, ::step]
+
+
+def _mask(image: str, size: int = 384) -> np.ndarray:
+    """The object's silhouette in a picture, as a bool array with row 0 at the BOTTOM.
+    Works with transparent PNGs, or a plain (roughly one-colour) background."""
+    px = _pixels(image, size)
     a = px[..., 3]
     if a.min() < 0.5 and a.max() > 0.5 and (a < 0.5).mean() > 0.05:
         m = a > 0.5
@@ -513,6 +519,175 @@ def hull_from_views(name: str, front: str | None = None, side: str | None = None
     if color is not None:
         color_(base, color)
     return base
+
+
+def _hex(rgb) -> str:
+    return "#" + "".join(f"{int(max(0, min(1, v)) * 255 + 0.5):02x}" for v in rgb[:3])
+
+
+def _runs(row: np.ndarray) -> list[tuple[int, int]]:
+    """[start, end) of each stretch of True in a row."""
+    d = np.diff(np.concatenate([[0], row.astype(np.int8), [0]]))
+    return list(zip(np.nonzero(d == 1)[0], np.nonzero(d == -1)[0]))
+
+
+def _colour_groups(cols: list, min_rows: int, tol: float = 0.16) -> list[tuple[int, int, np.ndarray]]:
+    """Split a bottom-to-top list of row colours into stretches of one colour: [(first, last+1, rgb)]."""
+    groups = []
+    for i, c in enumerate(cols):
+        if c is None:
+            continue
+        if groups and np.linalg.norm(groups[-1][2] - c) < tol and groups[-1][1] == i:
+            g0, _, gc = groups[-1]
+            groups[-1] = (g0, i + 1, (gc * (i - g0) + c) / (i - g0 + 1))
+        else:
+            groups.append((i, i + 1, np.array(c)))
+    merged = []                                       # thin stripes join their neighbour
+    for g in groups:
+        if merged and (g[1] - g[0] < min_rows) and merged[-1][1] == g[0]:
+            merged[-1] = (merged[-1][0], g[1], merged[-1][2])
+        else:
+            merged.append(g)
+    if len(merged) > 1 and merged[0][1] - merged[0][0] < min_rows:
+        merged[1] = (merged[0][0], merged[1][1], merged[1][2])
+        merged.pop(0)
+    return merged
+
+
+def from_picture(name: str, image: str, height: float = 1.0, kind: str = "auto", depth: float | None = None,
+                 side: str | None = None):
+    """Build a whole model from ONE straight-on picture, in proper coloured parts.
+    kind="round" (bottles, cones, vases, lamps, trophies): the body is spun from the picture and split into
+    a part per colour band; side parts (handles, nozzles) become their own pieces, holes included.
+    kind="flat" (signs, keys, logos, blades): the outline made solid, with each other colour as a raised piece.
+    kind="auto" picks round when the picture is left-right symmetric (flat when a `side` picture shows it
+    is thin; then its thickness comes from that picture). Returns the list of parts made.
+    Afterwards fix only what is still off (and replace pieces that should be another shape)."""
+    px = _pixels(image)
+    m = _mask(image)
+    if not m.any():
+        raise ValueError(f"Couldn't find an object in {image} (a plain background is needed)")
+    filled = _fill_holes(m)
+    ys, xs = np.nonzero(filled)
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    s = height / (y1 - y0)
+    cx = (x0 + x1) / 2
+    if side:
+        sm = _fill_holes(_mask(side))
+        sy, sx = np.nonzero(sm)
+        side_w = (sx.max() - sx.min() + 1) * height / (sy.max() - sy.min() + 1)
+        if kind == "auto" and side_w < 0.35 * (x1 - x0) * s:
+            kind = "flat"
+        if kind == "flat" and depth is None:
+            depth = round(side_w, 4)
+    if kind == "auto":
+        flip = filled[:, ::-1]
+        shift = int(round(2 * cx - filled.shape[1]))
+        flip = _shift(flip, 0, shift)
+        sym = (filled & flip).sum() / max((filled | flip).sum(), 1)
+        kind = "round" if sym >= 0.9 else "flat"
+    made = []
+    rgb = px[..., :3]
+    if kind == "flat":
+        d = depth or round(0.04 * max(height, (x1 - x0) * s), 4)
+        base_col = np.median(rgb[m], axis=0)
+        made.append(extrude(name, outline(image, height=height), d, color=_hex(base_col)))
+        # other colours: raised pieces
+        far = np.linalg.norm(rgb - base_col, axis=2) > 0.2
+        lab, sizes = _blobs(m & far)
+        for k, n in enumerate(sizes):
+            if not k or n < 0.01 * m.sum():
+                continue
+            blob = lab == k
+            pts = _trace(_fill_holes(blob))
+            if len(pts) < 3:
+                continue
+            pts = _simplify([((x + 0.5 - cx) * s, (y + 0.5 - y0) * s) for x, y in pts], 0.004 * height)
+            if len(pts) >= 3:
+                made.append(extrude(f"{name}_{len(made)}", pts, d * 1.2,
+                                    color=_hex(np.median(rgb[blob], axis=0))))
+        return made
+    # round: the body from the run through the middle of each row. Where a handle joins the body, that
+    # run is too wide: rows through the handle's hole show the body's true width, and the rows around
+    # them are smoothed across.
+    def mid_r(row):
+        mid = [(a, b) for a, b in _runs(row) if a <= cx < b]
+        return max(cx - mid[0][0], mid[0][1] - cx) if mid else None
+
+    n = y1 - y0
+    r_full = [mid_r(filled[y]) for y in range(y0, y1)]
+    r_open = [mid_r(m[y]) for y in range(y0, y1)]
+    gap = [rf is not None and ro is not None and rf - ro > 2 for rf, ro in zip(r_full, r_open)]
+    strokes = [b - a for i, y in enumerate(range(y0, y1)) if gap[i]
+               for a, b in _runs(m[y]) if not (a <= cx < b)]
+    reach = int(np.median(strokes)) + 2 if strokes else 0
+    zone = [any(gap[max(0, i - reach):i + reach + 1]) for i in range(n)]
+    est = np.array([np.nan if r is None else r for r in r_full], dtype=float)
+    for i in range(n):
+        if zone[i]:
+            est[i] = r_open[i] if gap[i] else np.nan
+    if side:                                         # round body = what shows in BOTH views; the rest is side parts
+        sm = _fill_holes(_mask(side))
+        sys_, sxs = np.nonzero(sm)
+        sy0, sy1 = sys_.min(), sys_.max() + 1
+        scx = (sxs.min() + sxs.max() + 1) / 2
+        k_side = (height / (sy1 - sy0)) / s           # side pixels -> front pixels
+        for i in range(n):
+            row = sm[min(sy1 - 1, int(sy0 + (i + 0.5) / n * (sy1 - sy0)))]
+            mid = [(a, b) for a, b in _runs(row) if a <= scx < b]
+            if mid and not np.isnan(est[i]):
+                est[i] = min(est[i], max(scx - mid[0][0], mid[0][1] - scx) * k_side)
+    good = ~np.isnan(est)
+    if good.any() and (~good).any():
+        idx = np.arange(n)
+        fill_in = np.interp(idx, idx[good], est[good])
+        est = np.where(good | np.array(zone), np.where(good, est, fill_in), est)
+    body = np.zeros_like(filled)
+    radius, cols = [], []
+    for i, y in enumerate(range(y0, y1)):
+        r = est[i]
+        if np.isnan(r) or r <= 0:
+            radius.append(0.0)
+            cols.append(None)
+            continue
+        body[y, max(0, int(round(cx - r))):int(round(cx + r))] = True
+        radius.append(float(r) * s)
+        inner = slice(int(cx - 0.35 * r), int(cx + 0.35 * r) + 1)
+        cols.append(np.median(rgb[y, inner], axis=0))
+    groups = _colour_groups(cols, max(2, (y1 - y0) // 40))
+    for k, (g0, g1, col) in enumerate(groups):
+        prof = [(radius[i], (i + 0.5) * s) for i in range(g0, g1)]
+        prof = [(0.0, g0 * s)] + [(prof[0][0], g0 * s)] + prof + [(prof[-1][0], g1 * s), (0.0, g1 * s)]
+        step = max(1, len(prof) // 60)
+        prof = prof[:2] + prof[2:-2:step] + prof[-2:]
+        made.append(lathe(f"{name}_{k}" if len(groups) > 1 else name, prof, color=_hex(col)))
+    # side parts: what the spun body doesn't cover
+    grown = body | _shift(body, 0, 1) | _shift(body, 0, -1) | _shift(body, 0, 2) | _shift(body, 0, -2)
+    side = _open(m & ~grown)                          # the real picture, so handle holes stay open
+    lab, sizes = _blobs(side)
+    for k, n in enumerate(sizes):
+        if not k or n < 0.004 * filled.sum():
+            continue
+        blob = lab == k
+        solid = _fill_holes(blob)
+        rw = [b - a for y in range(blob.shape[0]) for a, b in _runs(blob[y])]
+        cw = [b - a for x in range(blob.shape[1]) for a, b in _runs(blob[:, x])]
+        stroke = min(float(np.median(rw)), float(np.median(cw)))     # a bar's thickness, not its length
+        thick = depth or max(2.0, stroke) * s
+        pts = _trace(solid)
+        pts = _simplify([((x + 0.5 - cx) * s, (y + 0.5 - y0) * s) for x, y in pts], 0.003 * height)
+        if len(pts) < 3:
+            continue
+        piece = extrude(f"{name}_side{len(made)}", pts, thick, color=_hex(np.median(rgb[blob], axis=0)))
+        hl, hs = _blobs(solid & ~blob)                 # the hole in a handle
+        for j, hn in enumerate(hs):
+            if j and hn > 8:
+                hp = _trace(hl == j)
+                hp = _simplify([((x + 0.5 - cx) * s, (y + 0.5 - y0) * s) for x, y in hp], 0.003 * height)
+                if len(hp) >= 3:
+                    cut(piece, extrude("_hole", hp, thick * 3))
+        made.append(piece)
+    return made
 
 
 # --- modifiers and edits -------------------------------------------------------------------------
@@ -1244,7 +1419,7 @@ def _forgiving(fn):
     return wrapper
 
 
-for _n in ("box", "cylinder", "cone", "sphere", "torus", "lathe", "extrude", "tube", "hull_from_views",
+for _n in ("box", "cylinder", "cone", "sphere", "torus", "lathe", "extrude", "tube", "hull_from_views", "from_picture",
            "duplicate", "color"):
     globals()[_n] = _forgiving(globals()[_n])
 color_ = color

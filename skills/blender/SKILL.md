@@ -99,6 +99,7 @@ All makers take `name` first and return the object. `at` = centre, `rot` = degre
 | `lathe(name, profile, at, rot, segments=64, smooth=True, color)` | Spins `[(radius, z), ...]` (bottom to top) around Z: bottles, vases, cups, lamps, pawns, rockets, bowls. Radius 0 closes an end. |
 | `extrude(name, outline, depth, at, view="front", bevel=0, color)` | Flat outline `[(u, v), ...]` made solid: blades, keys, signs, logos, leaves, fins, car sides. front: u=x, v=z; right: u=y, v=z; top: u=x, v=y. |
 | `tube(name, points, r, at, closed=False, color)` | Round tube through 3D points: handles, pipes, frames, cables, bent legs. |
+| `from_picture(name, picture, height, kind="auto", side=None)` | **The whole model from one picture**, in coloured parts (round or flat). Start here for solid objects. |
 | `hull_from_views(name, front=pic, side=pic, top=pic, height, color)` | Solid that matches 2-3 straight-on pictures (the blueprint method). |
 | `outline(picture, height=1.0 or width=...)` | The picture's silhouette as an outline for `extrude`, in metres. |
 | `profile(picture, height=1.0)` | A round object's half-widths for `lathe`, from its side picture. |
@@ -152,19 +153,29 @@ All makers take `name` first and return the object. `at` = centre, `rot` = degre
 - **Colours**: one hex per part.
 
 ### 2. Pick the method
-- **A. Round object, side view**: `lathe("vase", profile("vase.png", height=0.34))`. Usually a 95%+ match
-  straight away. **But** `profile()` spins EVERYTHING in the picture, so side parts (a handle, a spout, a
-  hydrant's nozzles, a trophy's handles) become rings or discs. Fix: limit those radii in the profile
-  (`p = [(min(r, 0.06) if 0.4 < z < 0.5 else r, z) for r, z in p]`), then build the side parts on their own.
-  Always check the TOP and 3/4 tiles: a high front score can't see depth. `lathe(..., cap=False)` leaves the
-  ends open (lampshades, then `solidify` for thickness).
-- **B. Flat object, or the outline is the whole story**: `extrude("key", outline("key.png", height=0.06),
-  0.004)`.
-- **C. Front and side (and top) pictures**: `hull_from_views("car", front=..., side=..., height=1.5)`
-  makes a solid matching every view. Keep it as the body and add the separate parts (wheels, windows,
-  lights) in their own colours. Or use it as a guide while you build clean parts, and delete it at the end.
+- **A. Start with `from_picture` for any SOLID object (round or flat).** One line builds the whole model
+  from the picture in proper coloured parts:
+  ```python
+  reset()
+  from_picture("cone", "pics/cone-front.png", height=0.70)                        # round or flat, decided for you
+  from_picture("hydrant", "pics/h-front.png", height=0.8, side="pics/h-right.png") # side picture: even better
+  ```
+  - Round things (bottles, cones, vases, lamps, trophies, hydrants): the body is spun from the picture and
+    split into one part per colour band; handles and nozzles become their own pieces.
+  - Flat things (signs, keys, logos, blades): the outline made solid, other colours as raised pieces.
+  - It usually scores 90-99% at once. **Then don't add parts the picture already shows**: from_picture made
+    them. Only fix what is still wrong: replace a piece with a better shape (`delete("sign_1")`, then a
+    `cylinder` pole), add what the picture hides, or correct colours.
+  - With only a front picture, a side part with no hole (a nozzle) can't be told from a round rim: check
+    the TOP and 3/4 tiles. A `side=` picture fixes this.
+  - Force the choice with `kind="round"` or `kind="flat"`.
+- **B. By hand from the picture's shape**: `lathe("vase", profile("vase.png", height=0.34))` for a round
+  part, `extrude("key", outline("key.png", height=0.06), 0.004)` for a flat one. Use these when you build a
+  model from separate parts and want one part to follow the picture exactly.
+- **C. Open frames** (chairs, stools, ladders, shelves, railings): `from_picture` and hulls fill the frame
+  in. Build real parts (legs, rails, seat) measured from the pictures, and compare: see-through gaps count.
 - **D. Anything else** (a 3/4 photo, many parts): build from parts using your measurements. Check with
-  `blender_compare` if you have any straight view, and by eye otherwise.
+  compare if you have any straight view, and by eye otherwise.
 - **E. Animals, statues and other complex organic shapes from one photo**: `generate_3d(image)` gives a
   rough mesh. Only use it if the owner is fine with rough.
 
