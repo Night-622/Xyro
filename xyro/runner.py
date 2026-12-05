@@ -92,6 +92,7 @@ class Runner:
         self._queue: list[dict] = []                   # global message queue: [{sid, message, model, ...}]
         self._queue_lock = asyncio.Lock()              # protects _queue
         self._queue_running = False                    # the loop that starts queued messages is running
+        self._urgent = 0                               # /urgent messages waiting to start: the queue waits too
 
     # --- chats on disk -------------------------------------------------------
     def _other_case(self, sid: str) -> bool:
@@ -318,8 +319,6 @@ class Runner:
             except Exception as e:  # report, never hang the caller
                 await queue.put({"type": "error", "text": f"{type(e).__name__}: {e}"})
             finally:
-                if self.active.get(sid) == model_id:
-                    self.active.pop(sid, None)
                 self.held.pop(sid, None)
                 if self.stop_events.get(sid) is stop_event:
                     self.stop_events.pop(sid, None)
@@ -330,6 +329,8 @@ class Runner:
                 s["ui"].append(reply)
                 self._archive(sid, s)
                 self.save(s)
+                if self.active.get(sid) == model_id:   # only now: the reply is saved, so the next run follows it
+                    self.active.pop(sid, None)
                 last = next((m for m in reversed(s["messages"]) if m.get("role") == "assistant"), {})
                 self._watch(sid, {"type": "run_end", "seconds": time.monotonic() - began,
                                   "model": self.cfg.models[model_id].display, "title": s.get("title", ""),
@@ -353,9 +354,20 @@ class Runner:
         finally:
             self._queue_running = False
 
+    async def interrupt(self, timeout: float = 30.0) -> bool:
+        """For /urgent: stop every running chat (what it wrote so far is kept) and wait until all have
+        finished. True when nothing is running any more."""
+        for sid in list(self.active):
+            self.stop(sid)
+        waited = 0.0
+        while self.active and waited < timeout:
+            await asyncio.sleep(0.1)
+            waited += 0.1
+        return not self.active
+
     async def _queue_loop(self) -> None:
         while True:
-            if self.active:                      # wait for the running chat to finish
+            if self.active or self._urgent:      # wait for the running chat (or an /urgent one) to finish
                 if not self._queue:
                     return
                 await asyncio.sleep(0.5)

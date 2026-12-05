@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import mimetypes
 import os
 import secrets
@@ -330,31 +331,37 @@ async def chat(request: Request):
     sid = body.get("session_id") or uuid.uuid4().hex[:12]
     message = body.get("message") or ""
     model_id = body.get("model") or CFG.default_model
-    urgent = body.get("urgent", False)
-    # Check for /urgent prefix
-    if message.startswith("/urgent "):
-        message = message[8:].strip()
+    urgent = bool(body.get("urgent"))
+    hand = re.match(r"\s*/urgent\b", message, re.I)   # typed by hand (the page strips it itself)
+    if hand:
+        message = message[hand.end():].strip()
         urgent = True
-    elif message.strip() == "/urgent":
-        message = ""
-        urgent = True
-    # If a model is busy, queue the message
-    if RUNNER.active and not urgent:
+    item = {"sid": sid, "message": message, "model": model_id, "effort": body.get("effort", "medium"),
+            "plan_mode": body.get("plan_mode"), "attachments": body.get("attachments", []),
+            "command": body.get("command"), "auto": bool(body.get("auto")), "urgent": urgent}
+    if urgent:
+        # /urgent: stop what's running (its reply so far is kept), then this goes first, before the queue
+        RUNNER._urgent += 1
+        try:
+            if not await RUNNER.interrupt():
+                async with RUNNER._queue_lock:
+                    RUNNER._queue.insert(0, item)
+                asyncio.create_task(RUNNER._process_queue())
+                return {"queued": True, "position": 1, "session": sid}
+            if not message and not body.get("attachments"):
+                return {"stopped": True, "session": sid}
+            return _start_stream(sid, message, model_id, body)
+        finally:
+            RUNNER._urgent -= 1
+    if RUNNER.active:                    # a model is busy: queue the message
         async with RUNNER._queue_lock:
-            RUNNER._queue.append({
-                "sid": sid,
-                "message": message,
-                "model": model_id,
-                "effort": body.get("effort", "medium"),
-                "plan_mode": body.get("plan_mode"),
-                "attachments": body.get("attachments", []),
-                "command": body.get("command"),
-                "auto": bool(body.get("auto")),
-                "urgent": False,
-            })
-        async with RUNNER._queue_lock:
+            RUNNER._queue.append(item)
             pos = len(RUNNER._queue)
         return {"queued": True, "position": pos, "session": sid}
+    return _start_stream(sid, message, model_id, body)
+
+
+def _start_stream(sid: str, message: str, model_id: str, body: dict):
     try:
         q = RUNNER.start_chat(sid, message, model_id,
                               effort=body.get("effort", "medium"), plan_mode=body.get("plan_mode"),

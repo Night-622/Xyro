@@ -458,14 +458,25 @@ async function runSlash(cmd) {
     case "auto":
       if (!cmd.rest) { note("Say what to do after `/auto`, for example: `/auto tidy my game's scripts`."); return null; }
       state.autoNext = true; return cmd.rest;
+    case "urgent":
+      if (!cmd.rest && !state.attachments.length) { note("Say what's urgent after `/urgent`, for example: `/urgent stop, use the other folder`. To just stop, press ■."); return null; }
+      state.urgentNext = true; return cmd.rest || "(see attachments)";
     case "skill": return `Use the ${cmd.arg} skill. ${cmd.rest}`.trim();
     default: note(`Unknown command \`/${cmd.arg}\`. Type \`/help\` for the list.`); return null;
   }
 }
 
+const URGENT = /^\/urgent\b/i;
 async function send(text, opts = {}) {
-  if (state.busy) return;
   text = (text ?? $("#input").value).trim();
+  if (state.busy) {
+    // Only /urgent gets through while a reply is running: stop it (what it wrote stays), then send.
+    if (!URGENT.test(text) || !/\S/.test(text.replace(URGENT, ""))) return;
+    $("#input").value = ""; autosize();
+    try { await api(`/api/stop/${state.session}`, { method: "POST" }); } catch {}
+    for (let i = 0; i < 160 && state.busy; i++) await new Promise((r) => setTimeout(r, 250));
+    if (state.busy) { $("#input").value = text; note("Couldn't stop the running reply yet. Press ■, then send again."); return; }
+  }
   const files = state.attachments.map((a) => a.path);
   if (!text && !files.length) return;
   if (!opts.command) {
@@ -483,11 +494,12 @@ async function send(text, opts = {}) {
   const prog = el("div", "progress", ""); v.body.append(prog);
   setBusy(true);
   try {
-    const res = await api("/api/chat", { method: "POST", body: JSON.stringify({ session_id: state.session, command: opts.command, message: text, attachments: files, model: state.model, effort: $("#effort").value, plan_mode: $("#plan-mode").checked, auto: !!state.autoNext, urgent: text.startsWith("/urgent ") || text.trim() === "/urgent" }) });
-    state.autoNext = false;
+    const res = await api("/api/chat", { method: "POST", body: JSON.stringify({ session_id: state.session, command: opts.command, message: text, attachments: files, model: state.model, effort: $("#effort").value, plan_mode: $("#plan-mode").checked, auto: !!state.autoNext, urgent: !!state.urgentNext }) });
+    state.autoNext = false; state.urgentNext = false;
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
     // A queued message gets a small JSON answer; a normal one is a stream of events.
     const j = (res.headers.get("content-type") || "").includes("application/json") ? await res.json() : {};
+    if (j.stopped) { v.body.append(el("div", "auto-ok", "■ Stopped.")); return; }
     if (j.queued) {                     // another chat is running: this one starts when it's done
       if (j.session) { state.session = j.session; localStorage.setItem("xyro.session", j.session); }
       state.queueCount = j.position || 1; updateQueueIndicator();
