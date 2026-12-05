@@ -200,3 +200,15 @@ def test_the_quick_card_comes_with_the_first_run_and_with_raw_bpy(tmp_path):
     assert "QUICK CARD" not in second.text
     raw = asyncio.run(blender(ctx, "reset()\nbpy.ops.mesh.primitive_cylinder_r(radius=1)", preview=False))
     assert raw.is_error and "QUICK CARD" in raw.text
+
+
+@needs_blender
+def test_a_far_off_first_try_gets_the_picture_line_at_once(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    _picture(ctx.workspace / "tall.png", 0.5, 1.0)
+    _picture(ctx.workspace / "tall-r.png", 0.3, 1.0)
+    r = asyncio.run(blender(ctx, "reset()\nbox('b', (3.0, 0.3, 0.3), at=(0, 0, 0.15))", file="3d/f",
+                            compare=["tall.png front", "tall-r.png right"], preview=False))
+    assert "FAR OFF" in r.text and 'side="tall-r.png"' in r.text, r.text
+    again = asyncio.run(blender(ctx, "reset()\nbox('b', (3.0, 0.3, 0.3), at=(0, 0, 0.15))", preview=False))
+    assert "FAR OFF" not in again.text                 # only once, on the first run

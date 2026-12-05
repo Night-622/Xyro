@@ -362,10 +362,12 @@ def _stuck_note(ctx: ToolContext, blend: Path, refs, compares, score: float) -> 
         return ""
     hist = ctx.session.setdefault("blender_scores", {}).setdefault(str(blend), [])
     hist.append(score)
-    if score >= 0.9 or len(hist) < 4 or max(hist[-3:]) > max(hist[:-3]) + 0.02:
-        return ""
-    if len(hist) % 3 != 1:                         # say it on the 4th, 7th, 10th... stuck run, not every run
-        return ""
+    far_off = len(hist) == 1 and score < 0.6       # slow models can't afford 4 runs to hear this
+    if not far_off:
+        if score >= 0.9 or len(hist) < 4 or max(hist[-3:]) > max(hist[:-3]) + 0.02:
+            return ""
+        if len(hist) % 3 != 1:                     # say it on the 4th, 7th, 10th... stuck run, not every run
+            return ""
     (ref, view), c = refs[0], compares[0]
     try:
         rel = ref.resolve().relative_to(ctx.workspace.resolve()).as_posix()   # how a script names it
@@ -379,15 +381,19 @@ def _stuck_note(ctx: ToolContext, blend: Path, refs, compares, score: float) -> 
             side_arg = f', side="{side.resolve().relative_to(ctx.workspace.resolve()).as_posix()}"'
         except ValueError:
             side_arg = f', side="{str(side).replace(chr(92), "/")}"'
-    lines = [f"STUCK: {len(hist)} runs, best {round(max(hist) * 100)}%, and the last 3 didn't beat it. Stop "
-             "nudging numbers. Switch method NOW (method A in the skill):",
-             f"- If the object is SOLID (not an open frame you can see through), replace your whole script with "
-             f"these two lines and run it. They build the model straight from the picture, in coloured parts:\n"
-             f"    reset()\n    from_picture(\"model\", \"{rel}\", height={h:.3f}{side_arg})\n"
-             f"  Then fix only what is still wrong; don't add parts the picture already shows.",
-             "- If it is an open frame (chair, stool, ladder, shelf): build real parts (legs, rails, seat) and fix "
-             "the areas the DIFF picture shows in red (missing) and blue (extra), one or two parts per run."]
-    return "\n".join(lines)
+    code = f"    reset()\n    from_picture(\"model\", \"{rel}\", height={h:.3f}{side_arg})\n"
+    if far_off:
+        head = (f"FAR OFF: {round(score * 100)}% on the first try. Don't measure pixels or nudge numbers: the "
+                "fastest way to 90% is method A. Replace your whole script with these two lines and run it. "
+                "They build the model straight from the picture, in coloured parts:")
+    else:
+        head = (f"STUCK: {len(hist)} runs, best {round(max(hist) * 100)}%, and the last 3 didn't beat it. Stop "
+                "nudging numbers. Switch method NOW (method A in the skill): replace your whole script with these "
+                "two lines and run it. They build the model straight from the picture, in coloured parts:")
+    tail = ("  Then fix only what is still wrong; don't add parts the picture already shows."
+            + ("" if side_arg else "\n- Open frames you can see through (chair, stool, ladder) need a side "
+               "picture for this; without one, build real parts and fix what the DIFF shows in red and blue."))
+    return "\n".join([head, code + tail])
 
 
 def _views(views) -> list[str] | None:

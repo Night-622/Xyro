@@ -96,6 +96,8 @@ def run_chat(tok, model, task, ws, minutes):
                         stats["scores_seen"].append(f"{m[1]} {m[2]}")
                 elif t == "text":
                     reply += ev.get("text", "")
+                elif t == "error":
+                    stats.setdefault("site_errors", []).append(str(ev.get("text", ""))[:400])
     stats["minutes"] = round((time.time() - t0) / 60, 1)
     stats["reply"] = reply.strip()[-600:]
     stats["session"] = sid

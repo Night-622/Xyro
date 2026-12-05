@@ -23,6 +23,8 @@ Height = 1. Front width 0.50 (seat), depth (right view) 0.48.
 Real height: a dining chair is about 0.9 m, so **H = 0.9 m** (seat top 0.52 m: about right).
 
 ## Method
+(Fastest: `from_picture(..., side=...)`, see the end. This walkthrough shows the by-hand way.)
+
 **C** (`hull_from_views`) as a quick guide for proportions, then **D**: build the real parts.
 
 ## Round 1: hull from both pictures
@@ -60,8 +62,12 @@ Side stretcher a little lower and thicker, cushion further forward, top rail hei
 ## What to learn from this
 - See-through gaps count: the compare (and the DIFF) treat background seen through a frame as empty, so
   a solid stand-in scores low and the notes say EXTRA there.
-- `hull_from_views` is good for checking outer size and proportions. For open objects (chairs, stools,
-  ladders, shelves, railings, mug handles), build real parts.
+- FASTEST start for an open frame with a front AND a side picture: one line,
+  `from_picture("chair", "03-chair-front.png", height=0.9, side="03-chair-right.png")`, carves the gaps and
+  colours each band; it scores 90%+ on both views in one run. Build parts by hand (as above) only to
+  refine, or when there is just ONE picture.
+- `hull_from_views` alone is good for checking outer size and proportions, but it has no gaps: for open
+  objects (chairs, stools, ladders, shelves, railings, mug handles) use from_picture with side=, or real parts.
 - Fix what the DIFF shows in red or blue, a few parts at a time, and compare again.
 - Never fill real gaps or add fake panels to raise a score. A high score with a wrong preview is still a
   failure: check the preview too.
