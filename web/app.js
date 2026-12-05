@@ -9,10 +9,13 @@ const api = (path, opts = {}) => fetch(path, { ...opts, headers: { "x-xyro-token
 const md = (text) => { const d = el("div", "md"); d.innerHTML = DOMPurify.sanitize(marked.parse(text || "")); addCopyButtons(d); return d; };
 
 const IMG = /\.(png|jpe?g|webp|gif|bmp|svg)$/i, VID = /\.(mp4|webm|mov|m4v|ogv)$/i, M3D = /\.(glb|gltf|obj|stl|ply|fbx)$/i;
-// The greeting lives in the welcome screen, which is taken out of the page while a chat is open:
-// keep our own reference instead of looking it up.
-const GREETING = document.getElementById("greeting");
+const GREETING = null; // greeting is now in the model hints
 const state = { session: localStorage.getItem("xyro.session") || null, model: localStorage.getItem("xyro.model"), models: [], busy: false, attachments: [], filesPath: "", skills: [], chats: [], searchHits: null, queueCount: 0 };
+
+// ── Model display helpers ──
+const MODEL_COLORS = { nyx: "#a78bfa", elara: "#2dd4bf", sable: "#f59e0b", vesper: "#6366f1", lumen: "#ec4899" };
+function modelInitial(id) { const m = state.models.find(x => x.id === id); return m ? m.display.charAt(0).toUpperCase() : "X"; }
+function modelClass(id) { return id.replace(/^xyro(?:[-/]|$)/, "").toLowerCase(); }
 
 // ---------- models ----------
 async function loadModels() {
