@@ -332,7 +332,9 @@ async def chat(request: Request):
                 "auto": bool(body.get("auto")),
                 "urgent": False,
             })
-        return {"queued": True, "position": len(RUNNER._queue)}
+        async with RUNNER._queue_lock:
+            pos = len(RUNNER._queue)
+        return {"queued": True, "position": pos}
     try:
         q = RUNNER.start_chat(sid, message, model_id,
                               effort=body.get("effort", "medium"), plan_mode=body.get("plan_mode"),
