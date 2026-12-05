@@ -373,7 +373,7 @@ def _stuck_note(ctx: ToolContext, blend: Path, refs, compares, score: float) -> 
         return ""
     hist = ctx.session.setdefault("blender_scores", {}).setdefault(str(blend), [])
     hist.append(score)
-    far_off = len(hist) == 1 and score < 0.6       # slow models can't afford 4 runs to hear this
+    far_off = len(hist) == 1 and score < 0.8       # slow models can't afford 4 runs to hear this
     if not far_off:
         if score >= 0.9 or len(hist) < 4 or max(hist[-3:]) > max(hist[:-3]) + 0.02:
             return ""
@@ -394,7 +394,7 @@ def _stuck_note(ctx: ToolContext, blend: Path, refs, compares, score: float) -> 
             side_arg = f', side="{str(side).replace(chr(92), "/")}"'
     code = f"    reset()\n    from_picture(\"model\", \"{rel}\", height={h:.3f}{side_arg})\n"
     if far_off:
-        head = (f"FAR OFF: {round(score * 100)}% on the first try. Don't measure pixels or nudge numbers: the "
+        head = (f"FAR OFF: {round(score * 100)}% on the first try (90% passes). Don't measure pixels or nudge numbers: the "
                 "fastest way to 90% is method A. Replace your whole script with these two lines and run it. "
                 "They build the model straight from the picture, in coloured parts:")
     else:
